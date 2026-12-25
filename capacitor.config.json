@@ -1,0 +1,9 @@
+{
+  "appId": "com.ironjaw.tankbattle",
+  "appName": "Ironjaw",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#14181a",
+    "allowMixedContent": false
+  }
+}

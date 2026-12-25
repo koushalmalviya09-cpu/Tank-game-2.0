@@ -1,0 +1,6 @@
+{
+  "name": "Ironjaw",
+  "description": "A realistic 3D desert-street online multiplayer tank battle built for Android landscape fullscreen with a close third-person chase camera, dual-thumb controls, articulated tanks, and real-time rooms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
