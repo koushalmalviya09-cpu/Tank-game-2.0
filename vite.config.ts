@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Ironjaw — 3D Tank Battle',
-          short_name: 'Ironjaw',
-          description: 'Realistic 3D desert-street online multiplayer tank battle for Android landscape fullscreen.',
+          name: 'Tank Rush! — 3D Tank Battle',
+          short_name: 'Tank Rush!',
+          description: 'High-impact 3D online multiplayer tank battle across Desert Outpost, Alpine Frostbase, and Redline Valley arenas.',
           theme_color: '#14181a',
           background_color: '#181512',
           display: 'fullscreen',
@@ -76,8 +76,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

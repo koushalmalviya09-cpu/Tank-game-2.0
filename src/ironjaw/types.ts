@@ -4,6 +4,22 @@ export type LightingPreset = 'golden' | 'midday' | 'duststorm';
 
 export type CameraMode = 'chase' | 'tactical' | 'overhead';
 
+export type MapId = 'desert' | 'alpine' | 'valley';
+
+export type GraphicsQuality = 'fast' | 'high' | 'ultra';
+
+export interface MapOption {
+  id: MapId;
+  name: string;
+  tagline: string;
+}
+
+export const MAP_OPTIONS: MapOption[] = [
+  { id: 'desert', name: 'Desert Outpost', tagline: '240×240 Crossroads' },
+  { id: 'alpine', name: 'Alpine Frostbase', tagline: '240×240 Frozen Lake' },
+  { id: 'valley', name: 'Redline Valley', tagline: '1200×1200 Mega Map' },
+];
+
 export type TankLoadoutId = 'sandstorm' | 'viper' | 'ironclad';
 
 export interface TankLoadout {
@@ -159,6 +175,7 @@ export interface RoomState {
   roundSeconds: number;
   targetKills: number;
   fillBots: boolean;
+  mapId: MapId;
   countdownEndsAt: number | null;
   startedAt: number | null;
   seed: number;
@@ -232,4 +249,6 @@ export interface HudSnapshot {
   killFeed: KillFeedItem[];
   scoreboard: ScoreboardEntry[];
   minimap: MinimapPoint[];
+  mapId: MapId;
+  pingMs: number | null;
 }

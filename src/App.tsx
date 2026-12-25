@@ -3,15 +3,18 @@ import {
   Camera,
   Crosshair,
   LogOut,
+  Map as MapIcon,
   Play,
   RotateCcw,
   RotateCw,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   Trophy,
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { IronjawLogo } from './components/IronjawLogo';
 import { MultiplayerModal } from './components/MultiplayerModal';
@@ -21,12 +24,15 @@ import { IronjawEngine } from './ironjaw/engine';
 import { getDefaultServerUrl, getSavedServerUrl, IronjawMultiplayerClient } from './ironjaw/multiplayer';
 import {
   getPaintById,
+  MAP_OPTIONS,
   TANK_LOADOUTS,
   TANK_PAINTS,
   type CameraMode,
   type GamePhase,
+  type GraphicsQuality,
   type HudSnapshot,
   type LightingPreset,
+  type MapId,
   type RoomPlayer,
   type RoomState,
   type ScoreboardEntry,
@@ -60,6 +66,8 @@ const INITIAL_HUD: HudSnapshot = {
   killFeed: [],
   scoreboard: [],
   minimap: [],
+  mapId: 'desert',
+  pingMs: null,
 };
 
 const CAMERA_ORDER: CameraMode[] = ['chase', 'tactical', 'overhead'];
@@ -73,7 +81,14 @@ const LIGHTING_ORDER: LightingPreset[] = ['golden', 'midday', 'duststorm'];
 const LIGHTING_LABEL: Record<LightingPreset, string> = {
   golden: 'Golden',
   midday: 'Midday',
-  duststorm: 'Dust',
+  duststorm: 'Storm',
+};
+
+const QUALITY_ORDER: GraphicsQuality[] = ['fast', 'high', 'ultra'];
+const QUALITY_LABEL: Record<GraphicsQuality, string> = {
+  fast: 'Fast',
+  high: 'High',
+  ultra: 'Ultra',
 };
 
 function formatClock(sec: number): string {
@@ -159,14 +174,36 @@ export default function App() {
     }
     return 'sand';
   });
+  const [mapId, setMapId] = useState<MapId>(() => {
+    try {
+      const saved = localStorage.getItem('ironjaw_map');
+      if (saved === 'desert' || saved === 'alpine' || saved === 'valley') return saved;
+    } catch {
+      // ignore
+    }
+    return 'desert';
+  });
+  const [quality, setQuality] = useState<GraphicsQuality>(() => {
+    try {
+      const saved = localStorage.getItem('ironjaw_quality') as GraphicsQuality | null;
+      if (saved && QUALITY_ORDER.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'high';
+  });
+  const [boardOpen, setBoardOpen] = useState(false);
   const [serverUrl, setServerUrl] = useState<string>(() => getSavedServerUrl() || getDefaultServerUrl());
   const [mpOpen, setMpOpen] = useState<boolean>(() => Boolean(getInitialRoomCode()));
   const [connected, setConnected] = useState(false);
+  const [pingMs, setPingMs] = useState<number | null>(null);
   const [room, setRoom] = useState<RoomState | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
   const [mpError, setMpError] = useState<string | null>(null);
+  const [roomNotice, setRoomNotice] = useState<string | null>(null);
   const [countdownNum, setCountdownNum] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialJoinCode = useMemo(() => getInitialRoomCode(), []);
 
   useEffect(() => {
@@ -190,13 +227,23 @@ export default function App() {
       el.style.left = `${e.clientX}px`;
       el.style.top = `${e.clientY}px`;
     };
+    const onKeyTab = (e: KeyboardEvent) => {
+      if (e.code === 'Tab' && phase === 'PLAYING') {
+        e.preventDefault();
+        setBoardOpen((v) => !v);
+      } else if (e.code === 'Escape') {
+        setBoardOpen(false);
+      }
+    };
     window.addEventListener('resize', checkOrientation);
     window.addEventListener('orientationchange', checkOrientation);
     window.addEventListener('pointermove', onPtrMove);
+    window.addEventListener('keydown', onKeyTab);
     return () => {
       window.removeEventListener('resize', checkOrientation);
       window.removeEventListener('orientationchange', checkOrientation);
       window.removeEventListener('pointermove', onPtrMove);
+      window.removeEventListener('keydown', onKeyTab);
     };
   }, [touchMode, cameraMode, phase]);
 
@@ -218,20 +265,46 @@ export default function App() {
         setSelfId(id);
         selfIdRef.current = id;
       },
-      onConnectionChange: (isUp) => setConnected(isUp),
+      onConnectionChange: (isUp) => {
+        setConnected(isUp);
+        if (!isUp) {
+          setPingMs(null);
+          engineRef.current?.setPingMs(null);
+        }
+      },
+      onPing: (rtt) => {
+        setPingMs(rtt);
+        engineRef.current?.setPingMs(rtt);
+      },
       onRoomState: (nextRoom) => {
         setRoom(nextRoom);
         roomRef.current = nextRoom;
         setMpError(null);
+        if (nextRoom.mapId === 'desert' || nextRoom.mapId === 'alpine' || nextRoom.mapId === 'valley') {
+          setMapId(nextRoom.mapId);
+          engineRef.current?.setMap(nextRoom.mapId);
+        }
         if (nextRoom.phase === 'lobby') {
           clearCountdownTimer();
           setMpOpen(true);
+          setBoardOpen(false);
           engineRef.current?.setPhase('LOBBY');
         }
       },
       onRoomError: (msg) => setMpError(msg),
-      onCountdown: ({ endsAt }) => {
+      onRoomNotice: (msg) => {
+        if (!msg) return;
+        setRoomNotice(msg);
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setRoomNotice(null), 4000);
+      },
+      onCountdown: ({ endsAt, mapId: nextMapId }) => {
         setMpOpen(false);
+        setBoardOpen(false);
+        if (nextMapId === 'desert' || nextMapId === 'alpine' || nextMapId === 'valley') {
+          setMapId(nextMapId);
+          engineRef.current?.setMap(nextMapId);
+        }
         engineRef.current?.setPhase('COUNTDOWN');
         const tick = () => {
           const left = Math.ceil((endsAt - Date.now()) / 1000);
@@ -246,18 +319,25 @@ export default function App() {
         tick();
         countdownTimerRef.current = setInterval(tick, 180);
       },
-      onRoundStart: ({ roundSeconds, targetKills, fillBots }) => {
+      onRoundStart: ({ roundSeconds, targetKills, fillBots, mapId: nextMapId }) => {
         clearCountdownTimer();
         setMpOpen(false);
+        setBoardOpen(false);
         const curRoom = roomRef.current;
         const myId = selfIdRef.current || mp.getId() || 'self';
+        const resolvedMap: MapId =
+          nextMapId === 'alpine' || nextMapId === 'desert' || nextMapId === 'valley'
+            ? nextMapId
+            : curRoom?.mapId || mapId;
         if (curRoom && engineRef.current) {
+          setMapId(resolvedMap);
           engineRef.current.startOnlineMatch(
             curRoom.players,
             myId,
             roundSeconds,
             targetKills,
             fillBots ?? curRoom.fillBots ?? true,
+            resolvedMap,
           );
         }
       },
@@ -305,10 +385,13 @@ export default function App() {
     engineRef.current = engine;
     engine.setProfile(playerName, loadoutId, paintId);
     engine.setCameraMode(cameraMode);
+    engine.setQuality(quality);
+    engine.setMap(mapId);
     mp.connect();
 
     return () => {
       clearCountdownTimer();
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       engine.dispose();
       mp.dispose();
       engineRef.current = null;
@@ -378,10 +461,33 @@ export default function App() {
     }
   };
 
+  const handleMapChange = (next: MapId) => {
+    setMapId(next);
+    try {
+      localStorage.setItem('ironjaw_map', next);
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setMap(next);
+  };
+
+  const handleCycleQuality = () => {
+    const next = QUALITY_ORDER[(QUALITY_ORDER.indexOf(quality) + 1) % QUALITY_ORDER.length];
+    setQuality(next);
+    try {
+      localStorage.setItem('ironjaw_quality', next);
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setQuality(next);
+  };
+
   const handlePlaySolo = () => {
     requestAndroidFullscreen();
     setMpOpen(false);
+    setBoardOpen(false);
     setResults([]);
+    engineRef.current?.setMap(mapId);
     engineRef.current?.setProfile(playerName, loadoutId, paintId);
     engineRef.current?.startSoloMatch();
   };
@@ -419,6 +525,7 @@ export default function App() {
       roomRef.current = null;
     }
     setMpOpen(false);
+    setBoardOpen(false);
     setResults([]);
     engineRef.current?.returnToTitle();
   };
@@ -453,25 +560,35 @@ export default function App() {
           {/* Top row */}
           <div className="flex items-start justify-between gap-3">
             <IronjawLogo />
-            <div className="pointer-events-auto flex items-center gap-2">
+            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
               <PWAInstallButton />
               <button
                 type="button"
+                onClick={handleCycleQuality}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 rounded-lg bg-[#14181a]/88 border border-[#e7e2d5]/20 text-xs font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
+                aria-label="Cycle graphics quality"
+                title={`Graphics: ${QUALITY_LABEL[quality]}`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#f59e0b]" />
+                {QUALITY_LABEL[quality]}
+              </button>
+              <button
+                type="button"
                 onClick={handleCycleCamera}
-                className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-[#14181a]/88 border border-[#e7e2d5]/20 text-xs font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 rounded-lg bg-[#14181a]/88 border border-[#e7e2d5]/20 text-xs font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
                 aria-label="Cycle camera angle"
               >
                 <Camera className="w-3.5 h-3.5 text-[#f59e0b]" />
-                {CAMERA_LABEL[activeCameraMode]}
+                <span className="hidden sm:inline">{CAMERA_LABEL[activeCameraMode]}</span>
               </button>
               <button
                 type="button"
                 onClick={handleCycleLighting}
-                className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-[#14181a]/88 border border-[#e7e2d5]/20 text-xs font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 rounded-lg bg-[#14181a]/88 border border-[#e7e2d5]/20 text-xs font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
                 aria-label="Cycle lighting preset"
               >
                 <Sun className="w-3.5 h-3.5 text-[#f59e0b]" />
-                {LIGHTING_LABEL[lighting]}
+                <span className="hidden sm:inline">{LIGHTING_LABEL[lighting]}</span>
               </button>
               <button
                 type="button"
@@ -486,7 +603,48 @@ export default function App() {
 
           {/* Bottom-left compact loadout + CTA cluster */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="pointer-events-auto space-y-3 max-w-lg">
+            <div className="pointer-events-auto space-y-2.5 max-w-2xl">
+              {/* Callsign + Battlefield Map Row */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex items-center gap-2 rounded-lg bg-[#14181a]/90 border border-[#e7e2d5]/22 px-2.5 py-1.5 sm:w-44 shrink-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#f59e0b] shrink-0">Name</span>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    value={playerName}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder="Callsign"
+                    aria-label="Player callsign"
+                    className="w-full min-w-0 bg-transparent text-sm font-bold text-[#f7f3ea] placeholder:text-[#7e796e] focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 flex-1">
+                  {MAP_OPTIONS.map((m) => {
+                    const active = mapId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleMapChange(m.id)}
+                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#1c1a15]/95 border-[#f59e0b] text-[#fffbeb]'
+                            : 'bg-[#14181a]/84 border-[#e7e2d5]/18 text-[#d4cec0] hover:border-[#e7e2d5]/40'
+                        }`}
+                      >
+                        <MapIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#f59e0b]' : 'text-[#8e887b]'}`} />
+                        <div className="min-w-0">
+                          <div className="font-display text-xs sm:text-sm font-extrabold uppercase leading-none truncate">
+                            {m.id === 'valley' ? 'Redline Valley' : m.name}
+                          </div>
+                          <div className="text-[9px] font-medium text-[#aba394] truncate">{m.tagline}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Loadout picker */}
               <div className="grid grid-cols-3 gap-2">
                 {TANK_LOADOUTS.map((l) => {
@@ -571,6 +729,9 @@ export default function App() {
             <div className="text-[11px] font-semibold tracking-wide text-[#efeae0]/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] sm:text-right">
               <div className="uppercase text-[#f59e0b] font-bold">{selectedLoadout.role}</div>
               <div>Left Stick Move · Right Pad Aim · Fire & Boost</div>
+              <div className="mt-1 text-[10px] uppercase tracking-[0.16em] text-[#e6dfd1]/75">
+                Game by <span className="text-[#fbbf24] font-bold">K@ushal</span>
+              </div>
             </div>
           </div>
         </div>
@@ -633,19 +794,66 @@ export default function App() {
                   </span>
                   <span className="text-[11px] font-bold uppercase tracking-widest text-[#e6dfd1]/85">Kills</span>
                 </div>
-                <div className="mt-1 flex items-center gap-3 text-xs font-bold text-[#e6dfd1]/85 tabular-nums">
+                <div className="mt-1 flex items-center gap-2.5 text-xs font-bold text-[#e6dfd1]/85 tabular-nums">
                   <span>{hud.score} PTS</span>
                   {room && <span className="text-[#fbbf24]">RM {room.code}</span>}
+                  {room && hud.pingMs !== null && (
+                    <span className={hud.pingMs < 90 ? 'text-emerald-400' : hud.pingMs < 180 ? 'text-amber-300' : 'text-red-400'}>
+                      {hud.pingMs}ms
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* Compact tactical radar minimap for the 240x240 desert base */}
-              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-md bg-[#14181a]/82 border border-[#e7e2d5]/24 overflow-hidden">
-                {/* Crossroads + outer ring roads */}
+              {/* Compact tactical radar minimap synced to current battlefield */}
+              <div
+                className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-md border border-[#e7e2d5]/24 overflow-hidden ${
+                  hud.mapId === 'valley' ? 'bg-[#1e2a1f]/90' : 'bg-[#14181a]/82'
+                }`}
+              >
                 <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" aria-hidden="true">
-                  <rect x="14" y="14" width="72" height="72" fill="none" stroke="#5b554a" strokeWidth="4" />
-                  <line x1="50" y1="0" x2="50" y2="100" stroke="#6c6558" strokeWidth="7" />
-                  <line x1="0" y1="50" x2="100" y2="50" stroke="#6c6558" strokeWidth="7" />
+                  {hud.mapId === 'valley' ? (
+                    <>
+                      {/* Outer Beltway Loop (±460 => 11.7..88.3) */}
+                      <rect x="11.7" y="11.7" width="76.6" height="76.6" fill="none" stroke="#627060" strokeWidth="2.4" />
+                      {/* Cross Expressways & District Boulevards (±260 => 28.3/71.7) */}
+                      <line x1="50" y1="0" x2="50" y2="100" stroke="#768077" strokeWidth="3.2" />
+                      <line x1="0" y1="50" x2="100" y2="50" stroke="#768077" strokeWidth="3.2" />
+                      <line x1="28.3" y1="11.7" x2="28.3" y2="88.3" stroke="#5d695c" strokeWidth="1.8" />
+                      <line x1="71.7" y1="11.7" x2="71.7" y2="88.3" stroke="#5d695c" strokeWidth="1.8" />
+                      <line x1="11.7" y1="73.7" x2="88.3" y2="73.7" stroke="#5d695c" strokeWidth="1.8" />
+                      {/* Highland River (z=115 => y=59.6) */}
+                      <rect x="0" y="57.9" width="100" height="3.4" fill="#2c7596" />
+                      {/* 3 Tank Bridges */}
+                      <rect x="26.8" y="57.4" width="3.0" height="4.4" fill="#d0d4d2" />
+                      <rect x="48.2" y="57.4" width="3.6" height="4.4" fill="#d0d4d2" />
+                      <rect x="70.2" y="57.4" width="3.0" height="4.4" fill="#d0d4d2" />
+                      {/* Central Citadel Plaza */}
+                      <circle cx="50" cy="50" r="5.4" fill="#5e6463" stroke="#b9c0bd" strokeWidth="0.9" />
+                      {/* West Airfield Runway + Helipad */}
+                      <rect x="23.5" y="24.6" width="3.8" height="23.3" fill="#464d52" stroke="#9aa3a6" strokeWidth="0.6" />
+                      <circle cx="32" cy="40" r="2.2" fill="#464d52" stroke="#e5b94c" strokeWidth="0.6" />
+                      {/* East Refinery Silos */}
+                      <circle cx="75" cy="41.6" r="1.4" fill="#cbd5e1" />
+                      <circle cx="79.3" cy="41.6" r="1.4" fill="#cbd5e1" />
+                      <circle cx="75" cy="37" r="1.6" fill="#cbd5e1" />
+                      <circle cx="79.6" cy="37" r="1.4" fill="#cbd5e1" />
+                      <circle cx="75" cy="32.5" r="1.3" fill="#cbd5e1" />
+                      <circle cx="79.3" cy="32.5" r="1.7" fill="#cbd5e1" />
+                      {/* South Harbor Container Yards */}
+                      <rect x="27" y="76" width="14" height="7" fill="#7c5d41" opacity="0.85" />
+                      <rect x="59" y="76" width="14" height="7" fill="#526478" opacity="0.85" />
+                    </>
+                  ) : (
+                    <>
+                      <rect x="14" y="14" width="72" height="72" fill="none" stroke={hud.mapId === 'alpine' ? '#6d8aa3' : '#5b554a'} strokeWidth="4" />
+                      <line x1="50" y1="0" x2="50" y2="100" stroke={hud.mapId === 'alpine' ? '#95b2c9' : '#6c6558'} strokeWidth="6" />
+                      <line x1="0" y1="50" x2="100" y2="50" stroke={hud.mapId === 'alpine' ? '#95b2c9' : '#6c6558'} strokeWidth="6" />
+                      {hud.mapId === 'alpine' && (
+                        <circle cx="50" cy="50" r="16" fill="#5da0c4" fillOpacity="0.65" stroke="#c8e6f5" strokeWidth="1.5" />
+                      )}
+                    </>
+                  )}
                   {hud.minimap.map((pt, i) => {
                     const mx = (pt.x * 0.5 + 0.5) * 100;
                     const my = (pt.z * 0.5 + 0.5) * 100;
@@ -692,6 +900,29 @@ export default function App() {
             <div className="pointer-events-auto flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => setBoardOpen((v) => !v)}
+                className={`p-2.5 rounded-lg border text-[#f3f0e8] cursor-pointer ${
+                  boardOpen
+                    ? 'bg-[#2a2318] border-[#f59e0b]'
+                    : 'bg-[#14181a]/82 border-[#e7e2d5]/20 hover:bg-[#23292d]'
+                }`}
+                aria-label="Toggle live scoreboard"
+                title="Scoreboard (Tab)"
+              >
+                <Trophy className="w-4 h-4 text-[#f59e0b]" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCycleQuality}
+                className="hidden sm:flex items-center gap-1 px-2.5 py-2.5 rounded-lg bg-[#14181a]/82 border border-[#e7e2d5]/20 text-[11px] font-bold uppercase tracking-wider text-[#f3f0e8] hover:bg-[#23292d] cursor-pointer"
+                aria-label="Cycle graphics quality"
+                title={`Graphics: ${QUALITY_LABEL[quality]}`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#f59e0b]" />
+                {QUALITY_LABEL[quality]}
+              </button>
+              <button
+                type="button"
                 onClick={handleCycleCamera}
                 className="flex items-center gap-1 px-2.5 py-2.5 rounded-lg bg-[#14181a]/86 border border-[#f59e0b]/40 text-[11px] font-bold uppercase tracking-wider text-[#f7f3ea] hover:bg-[#23292d] cursor-pointer"
                 aria-label="Switch camera view"
@@ -728,6 +959,69 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Live Scoreboard Drawer */}
+          {boardOpen && (
+            <div className="fixed inset-x-0 top-16 z-30 flex justify-center px-3 pointer-events-none">
+              <div className="pointer-events-auto w-full max-w-md rounded-xl border border-[#f59e0b]/45 bg-[#14181a]/95 shadow-2xl overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[#e7e2d5]/12 px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-[#f59e0b]" />
+                    <span className="font-display text-lg font-extrabold uppercase tracking-wider">Live Standings</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBoardOpen(false)}
+                    className="p-1 rounded text-[#b8b1a3] hover:text-white cursor-pointer"
+                    aria-label="Close scoreboard"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[#e7e2d5]/10 text-[10px] font-bold uppercase tracking-wider text-[#9c9586]">
+                      <th className="py-1.5 pl-4 pr-2">#</th>
+                      <th className="py-1.5 pr-2">Commander</th>
+                      <th className="py-1.5 px-2 text-right">K</th>
+                      <th className="py-1.5 px-2 text-right">D</th>
+                      <th className="py-1.5 pl-2 pr-4 text-right">PTS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {hud.scoreboard.map((entry, idx) => (
+                      <tr
+                        key={entry.id}
+                        className={`border-b border-[#e7e2d5]/6 ${entry.isSelf ? 'bg-[#2a2318] text-[#fffbeb]' : 'text-[#e2dcd0]'}`}
+                      >
+                        <td className="py-1.5 pl-4 pr-2 font-display text-sm font-black text-[#f59e0b]">{idx + 1}</td>
+                        <td className="py-1.5 pr-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-[2px] border border-black/40 shrink-0"
+                              style={{ backgroundColor: entry.hullColor }}
+                            />
+                            <span className="font-bold truncate">{entry.name}</span>
+                            {entry.isBot && <span className="text-[9px] uppercase text-[#8e887b]">AI</span>}
+                          </div>
+                        </td>
+                        <td className="py-1.5 px-2 text-right font-bold">{entry.kills}</td>
+                        <td className="py-1.5 px-2 text-right text-[#aba394]">{entry.deaths}</td>
+                        <td className="py-1.5 pl-2 pr-4 text-right font-bold text-[#fbbf24]">{entry.score}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Room notice toast (e.g. host transfer) */}
+          {roomNotice && (
+            <div className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-30 rounded-lg border border-[#f59e0b]/50 bg-[#14181a]/92 px-3.5 py-1.5 text-xs font-bold text-[#fde68a] shadow-lg">
+              {roomNotice}
+            </div>
+          )}
 
           {/* Center-top transient action banner */}
           {hud.banner && (
@@ -819,7 +1113,7 @@ export default function App() {
                 Rotate to Landscape
               </h2>
               <p className="mt-2 max-w-xs text-sm text-[#c7c0b2]">
-                Ironjaw is built for wide horizontal dual-thumb play. Turn your phone sideways or tap below to lock fullscreen landscape.
+                Tank Rush! is built for wide horizontal dual-thumb play. Turn your phone sideways or tap below to lock fullscreen landscape.
               </p>
               <button
                 type="button"
@@ -978,12 +1272,15 @@ export default function App() {
       <MultiplayerModal
         open={mpOpen}
         connected={connected}
+        pingMs={pingMs}
         room={room}
         selfId={selfId}
         error={mpError}
+        notice={roomNotice}
         playerName={playerName}
         loadoutId={loadoutId}
         paintId={paintId}
+        mapId={mapId}
         serverUrl={serverUrl}
         initialJoinCode={initialJoinCode}
         onNameChange={handleNameChange}
@@ -996,13 +1293,16 @@ export default function App() {
         }}
         onCreateRoom={() => {
           setMpError(null);
-          mpRef.current?.createRoom(playerName.trim() || 'Ranger', loadoutId, selectedPaint.hullColor);
+          mpRef.current?.createRoom(playerName.trim() || 'Ranger', loadoutId, selectedPaint.hullColor, mapId);
         }}
         onJoinRoom={(code) => {
           setMpError(null);
           mpRef.current?.joinRoom(code, playerName.trim() || 'Ranger', loadoutId, selectedPaint.hullColor);
         }}
         onUpdateSettings={(settings) => {
+          if (settings.mapId) {
+            handleMapChange(settings.mapId);
+          }
           mpRef.current?.updateSettings(settings);
         }}
         onLeaveRoom={() => {

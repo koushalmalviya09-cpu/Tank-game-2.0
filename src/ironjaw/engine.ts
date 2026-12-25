@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { IronjawAudio } from './audio';
-import { createDesertOutpostMap, MAP_HALF_EXTENT, type DesertMap } from './map';
+import { createBattlefieldMap, type BattleMap } from './map';
 import type { IronjawMultiplayerClient } from './multiplayer';
 import { createTankRig, type TankRig } from './tank';
 import { createDesertTextures, type DesertTextures } from './textures';
@@ -13,9 +13,11 @@ import {
   type BoxObstacle,
   type CameraMode,
   type GamePhase,
+  type GraphicsQuality,
   type HudSnapshot,
   type KillFeedItem,
   type LightingPreset,
+  type MapId,
   type MinimapPoint,
   type RemoteShellEvent,
   type RoomPlayer,
@@ -28,16 +30,101 @@ import {
 
 const BOT_NAMES = ['Viper-2', 'Nomad', 'Kestrel', 'Dune', 'Hammer', 'Jackal', 'Cobra', 'Mirage'];
 
-const SPAWN_POINTS: Array<{ x: number; z: number; yaw: number }> = [
-  { x: -82, z: -64, yaw: Math.PI * 0.25 },
-  { x: 82, z: 64, yaw: -Math.PI * 0.75 },
-  { x: 82, z: -64, yaw: -Math.PI * 0.25 },
-  { x: -82, z: 64, yaw: Math.PI * 0.75 },
-  { x: 0, z: -92, yaw: 0 },
-  { x: 0, z: 92, yaw: Math.PI },
-  { x: -92, z: 0, yaw: Math.PI * 0.5 },
-  { x: 92, z: 0, yaw: -Math.PI * 0.5 },
-];
+const VALLEY_LIGHTING: typeof LIGHTING = {
+  golden: {
+    bg: 0xbcd4ea,
+    fogColor: 0xcbe0ec,
+    fogNear: 240,
+    fogFar: 940,
+    sunColor: 0xffe4bc,
+    sunInt: 2.8,
+    sunPos: [140, 108, -155],
+    hemiSky: 0x9ad0fa,
+    hemiGround: 0x6f7f56,
+    hemiInt: 1.04,
+    skyTop: 0x2b6cb0,
+    skyHorizon: 0xdcebf5,
+    exposure: 1.02,
+  },
+  midday: {
+    bg: 0xcfe2f2,
+    fogColor: 0xd7e7f2,
+    fogNear: 270,
+    fogFar: 1020,
+    sunColor: 0xfffaf0,
+    sunInt: 2.65,
+    sunPos: [60, 145, 50],
+    hemiSky: 0xb2dcff,
+    hemiGround: 0x829168,
+    hemiInt: 1.08,
+    skyTop: 0x1e60a8,
+    skyHorizon: 0xe6f1f8,
+    exposure: 0.99,
+  },
+  duststorm: {
+    bg: 0x9da9b0,
+    fogColor: 0xaab5ba,
+    fogNear: 120,
+    fogFar: 540,
+    sunColor: 0xe0ecf5,
+    sunInt: 1.9,
+    sunPos: [-110, 72, -85],
+    hemiSky: 0xbccad4,
+    hemiGround: 0x5c6858,
+    hemiInt: 1.0,
+    skyTop: 0x566873,
+    skyHorizon: 0xbec8cc,
+    exposure: 0.98,
+  },
+};
+
+const ALPINE_LIGHTING: typeof LIGHTING = {
+  golden: {
+    bg: 0xc8d9ea,
+    fogColor: 0xd0e0ee,
+    fogNear: 105,
+    fogFar: 335,
+    sunColor: 0xffe4c4,
+    sunInt: 2.65,
+    sunPos: [84, 62, -78],
+    hemiSky: 0xaed4f7,
+    hemiGround: 0x7b93ab,
+    hemiInt: 1.05,
+    skyTop: 0x2c66a6,
+    skyHorizon: 0xe3eef7,
+    exposure: 1.02,
+  },
+  midday: {
+    bg: 0xdce8f4,
+    fogColor: 0xdde8f2,
+    fogNear: 118,
+    fogFar: 360,
+    sunColor: 0xffffff,
+    sunInt: 2.45,
+    sunPos: [42, 98, 28],
+    hemiSky: 0xbde0ff,
+    hemiGround: 0x8ea4ba,
+    hemiInt: 1.08,
+    skyTop: 0x2266b8,
+    skyHorizon: 0xeef5fc,
+    exposure: 0.96,
+  },
+  duststorm: {
+    bg: 0xa8bac9,
+    fogColor: 0xb4c4d1,
+    fogNear: 48,
+    fogFar: 205,
+    sunColor: 0xddebfa,
+    sunInt: 1.85,
+    sunPos: [-64, 42, -52],
+    hemiSky: 0xc6d8e6,
+    hemiGround: 0x627382,
+    hemiInt: 1.02,
+    skyTop: 0x5c7287,
+    skyHorizon: 0xcad6e0,
+    exposure: 0.98,
+  },
+};
 
 const LIGHTING: Record<
   LightingPreset,
@@ -229,7 +316,11 @@ export class IronjawEngine {
   private hemiLight: THREE.HemisphereLight;
   private muzzleLight: THREE.PointLight;
   private textures: DesertTextures;
-  private map: DesertMap;
+  private map: BattleMap;
+  private mapId: MapId = 'desert';
+  private lightingPreset: LightingPreset = 'golden';
+  private quality: GraphicsQuality = 'high';
+  private isMobileTouch = false;
   private envTex: THREE.Texture;
   readonly audio = new IronjawAudio();
   private mp: IronjawMultiplayerClient;
@@ -251,6 +342,11 @@ export class IronjawEngine {
   private selfName = 'Ranger';
   private selfLoadout: TankLoadout = TANK_LOADOUTS[0];
   private selfPaint: TankPaint = TANK_PAINTS[0];
+  private pingMs: number | null = null;
+  private killStreak = 0;
+  private lastKillTime = 0;
+  private lastScoreboardPush = 0;
+  private lastScoreboard: ScoreboardEntry[] = [];
   private shakeMag = 0;
   private muzzleLightTimer = 0;
   private hitMarkerSeq = 0;
@@ -323,12 +419,12 @@ export class IronjawEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    const isMobileTouch = window.matchMedia('(pointer: coarse)').matches;
+    this.isMobileTouch = window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileTouch ? 1.35 : 1.75),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, this.isMobileTouch ? 1.35 : 1.75),
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = isMobileTouch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobileTouch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -350,13 +446,13 @@ export class IronjawEngine {
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(58, w / Math.max(1, h), 0.4, 680);
+    this.camera = new THREE.PerspectiveCamera(58, w / Math.max(1, h), 0.4, 2200);
 
     // Player-following tight shadow frustum = sharper shadows AND 2-4x faster on mobile GPUs!
     this.sunLight = new THREE.DirectionalLight(0xffd194, 2.85);
     this.sunLight.position.set(-46, 36, -42);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    const shadowRes = isMobileTouch ? 1024 : 2048;
+    const shadowRes = this.isMobileTouch ? 1024 : 2048;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     const d = 54;
     this.sunLight.shadow.camera.left = -d;
@@ -383,12 +479,12 @@ export class IronjawEngine {
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createDesertTextures(maxAniso);
-    this.map = createDesertOutpostMap(this.textures);
+    this.map = createBattlefieldMap(this.mapId, this.textures);
     this.scene.add(this.map.group);
 
-    this.applyLighting('golden');
+    this.applyLighting(this.lightingPreset);
     this.initPools();
-    this.initSupplyCrates();
+    this.rebuildCratesForMap();
     this.spawnSoloSkirmish();
 
     if (!this.isSoftwareGl) {
@@ -462,20 +558,26 @@ export class IronjawEngine {
     }
   }
 
-  private initSupplyCrates(): void {
-    const spots: Array<{ kind: SupplyCrate['kind']; x: number; z: number; color: number }> = [
-      { kind: 'repair', x: 0, z: 0, color: 0x22c55e },
-      { kind: 'overcharge', x: -24, z: -48, color: 0xf59e0b },
-      { kind: 'overcharge', x: 24, z: 48, color: 0xf59e0b },
-      { kind: 'repair', x: -58, z: -24, color: 0x22c55e },
-      { kind: 'repair', x: 58, z: 24, color: 0x22c55e },
-      { kind: 'fuel', x: 0, z: -34, color: 0x38bdf8 },
-      { kind: 'fuel', x: 0, z: 34, color: 0x38bdf8 },
-      { kind: 'repair', x: -56, z: 32, color: 0x22c55e },
-      { kind: 'overcharge', x: 56, z: -32, color: 0xf59e0b },
-      { kind: 'fuel', x: -86, z: 0, color: 0x38bdf8 },
-    ];
-    spots.forEach((s) => {
+  private rebuildCratesForMap(): void {
+    // Cleanly remove & dispose previous map's supply crates
+    this.crates.forEach((c) => {
+      this.scene.remove(c.mesh);
+      c.mesh.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+    });
+    this.crates = [];
+
+    const colorByKind: Record<SupplyCrate['kind'], number> = {
+      repair: 0x22c55e,
+      overcharge: 0xf59e0b,
+      fuel: 0x38bdf8,
+    };
+    this.map.crateSpots.forEach((s) => {
       const g = new THREE.Group();
       g.position.set(s.x, 0.72, s.z);
       const box = new THREE.Mesh(
@@ -485,7 +587,7 @@ export class IronjawEngine {
       box.castShadow = true;
       const band = new THREE.Mesh(
         new THREE.BoxGeometry(1.42, 0.24, 1.42),
-        new THREE.MeshBasicMaterial({ color: s.color }),
+        new THREE.MeshBasicMaterial({ color: colorByKind[s.kind] }),
       );
       g.add(box, band);
       this.scene.add(g);
@@ -494,7 +596,10 @@ export class IronjawEngine {
   }
 
   applyLighting(preset: LightingPreset): void {
-    const cfg = LIGHTING[preset];
+    this.lightingPreset = preset;
+    const table =
+      this.mapId === 'alpine' ? ALPINE_LIGHTING : this.mapId === 'valley' ? VALLEY_LIGHTING : LIGHTING;
+    const cfg = table[preset];
     this.scene.background = new THREE.Color(cfg.bg);
     this.scene.fog = new THREE.Fog(cfg.fogColor, cfg.fogNear, cfg.fogFar);
     this.sunLight.color.setHex(cfg.sunColor);
@@ -508,6 +613,58 @@ export class IronjawEngine {
     this.map.skyUniforms.uHorizonColor.value.setHex(cfg.skyHorizon);
     this.map.skyUniforms.uSunDir.value.set(...cfg.sunPos).normalize();
     this.renderer.toneMappingExposure = cfg.exposure;
+  }
+
+  setMap(nextMapId: MapId): void {
+    if (this.mapId === nextMapId) return;
+    this.mapId = nextMapId;
+    this.scene.remove(this.map.group);
+    this.map.dispose();
+    this.map = createBattlefieldMap(nextMapId, this.textures);
+    this.map.ambientPoints.visible = this.quality !== 'fast';
+    this.scene.add(this.map.group);
+    this.applyLighting(this.lightingPreset);
+    this.clearShells();
+    this.rebuildCratesForMap();
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+    this.pushHud(true);
+  }
+
+  setQuality(q: GraphicsQuality): void {
+    this.quality = q;
+    this.map.ambientPoints.visible = q !== 'fast';
+    if (!this.isSoftwareGl) {
+      const dpr = window.devicePixelRatio || 1;
+      const cap =
+        q === 'ultra'
+          ? this.isMobileTouch
+            ? 2.0
+            : 2.25
+          : q === 'high'
+            ? this.isMobileTouch
+              ? 1.4
+              : 1.75
+            : 1.0;
+      this.renderer.setPixelRatio(Math.min(dpr, cap));
+      const enableShadows = q !== 'fast';
+      this.renderer.shadowMap.enabled = enableShadows;
+      this.sunLight.castShadow = enableShadows;
+      if (enableShadows) {
+        const res = q === 'ultra' ? (this.isMobileTouch ? 1536 : 2048) : this.isMobileTouch ? 1024 : 2048;
+        if (this.sunLight.shadow.mapSize.x !== res) {
+          this.sunLight.shadow.mapSize.set(res, res);
+          this.sunLight.shadow.map?.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  setPingMs(ms: number | null): void {
+    this.pingMs = ms;
   }
 
   // ---- Camera & Android Dual-Thumb Input API ----
@@ -622,6 +779,7 @@ export class IronjawEngine {
       paint.turretColor,
       this.textures.contactShadow,
       !this.isSoftwareGl,
+      this.textures.armorBump,
     );
     rig.root.position.set(opts.x, 0, opts.z);
     rig.hull.rotation.y = opts.yaw;
@@ -696,8 +854,11 @@ export class IronjawEngine {
     this.inOnlineRoom = false;
     this.selfId = 'self';
     this.killFeed = [];
+    this.killStreak = 0;
+    this.lastKillTime = 0;
 
-    const pSlot = SPAWN_POINTS[0];
+    const spawns = this.map.spawnPoints;
+    const pSlot = spawns[0];
     this.addTank({
       id: this.selfId,
       name: this.selfName,
@@ -717,10 +878,10 @@ export class IronjawEngine {
     this.camAnchorZ = pSlot.z;
     this.camReady = false;
 
-    // 7 smart desert AI enemy tanks with varied paint schemes roaming the 240x240 base
+    // 7 smart AI enemy tanks with varied paint schemes roaming the active battlefield
     const botPaints = TANK_PAINTS.filter((p) => p.id !== this.selfPaint.id);
     for (let i = 1; i < 8; i++) {
-      const slot = SPAWN_POINTS[i % SPAWN_POINTS.length];
+      const slot = spawns[i % spawns.length];
       const loadout = TANK_LOADOUTS[i % TANK_LOADOUTS.length];
       const paint = botPaints[(i - 1) % botPaints.length];
       this.addTank({
@@ -754,8 +915,12 @@ export class IronjawEngine {
     roundSeconds: number,
     targetKills: number,
     fillBots = true,
+    mapId?: MapId,
   ): void {
     this.audio.unlock();
+    if (mapId && mapId !== this.mapId) {
+      this.setMap(mapId);
+    }
     this.clearTanks();
     this.clearShells();
     this.resetCrates();
@@ -765,9 +930,12 @@ export class IronjawEngine {
     this.timeRemaining = roundSeconds;
     this.targetKills = targetKills;
     this.killFeed = [];
+    this.killStreak = 0;
+    this.lastKillTime = 0;
 
+    const spawns = this.map.spawnPoints;
     players.forEach((p, idx) => {
-      const slot = SPAWN_POINTS[idx % SPAWN_POINTS.length];
+      const slot = spawns[idx % spawns.length];
       const isMe = p.id === myId;
       const paint = isMe ? this.selfPaint : getPaintFromHex(p.hullColor || getLoadout(p.loadoutId).hullColor);
       const t = this.addTank({
@@ -795,7 +963,7 @@ export class IronjawEngine {
     // Optional AI fill so small friend rooms stay action-packed when enabled by host
     const botNeed = fillBots ? Math.max(0, 6 - players.length) : 0;
     for (let b = 0; b < botNeed; b++) {
-      const slot = SPAWN_POINTS[(players.length + b) % SPAWN_POINTS.length];
+      const slot = spawns[(players.length + b) % spawns.length];
       this.addTank({
         id: `mp_bot_${b}`,
         name: BOT_NAMES[b % BOT_NAMES.length],
@@ -902,12 +1070,34 @@ export class IronjawEngine {
         self.kills += 1;
         self.score += 100;
       }
-      this.hitMarkerSeq += 1;
-      this.hitMarkerKill = true;
-      this.audio.playKillConfirm();
-      this.pushBanner('Target Destroyed', `+100 · ${item.victimName}`);
+      this.registerSelfKillBanner(item.victimName);
     }
     this.pushHud(true);
+  }
+
+  private registerSelfKillBanner(victimName: string): void {
+    this.hitMarkerSeq += 1;
+    this.hitMarkerKill = true;
+    const now = this.elapsed;
+    if (now - this.lastKillTime < 9.0) {
+      this.killStreak += 1;
+    } else {
+      this.killStreak = 1;
+    }
+    this.lastKillTime = now;
+    if (this.killStreak >= 4) {
+      this.audio.playStreakChime(this.killStreak);
+      this.pushBanner('Rampage!', `${this.killStreak}× Streak · ${victimName}`);
+    } else if (this.killStreak === 3) {
+      this.audio.playStreakChime(3);
+      this.pushBanner('Triple Kill!', `+100 · ${victimName}`);
+    } else if (this.killStreak === 2) {
+      this.audio.playStreakChime(2);
+      this.pushBanner('Double Kill!', `+100 · ${victimName}`);
+    } else {
+      this.audio.playKillConfirm();
+      this.pushBanner('Target Destroyed', `+100 · ${victimName}`);
+    }
   }
 
   private pushBanner(text: string, sub?: string): void {
@@ -1109,10 +1299,7 @@ export class IronjawEngine {
         attacker.score += 100;
         if (this.phase === 'PLAYING') {
           if (attacker.id === this.selfId) {
-            this.hitMarkerSeq += 1;
-            this.hitMarkerKill = true;
-            this.audio.playKillConfirm();
-            this.pushBanner('Target Destroyed', `+100 · ${victim.name}`);
+            this.registerSelfKillBanner(victim.name);
           }
           if (this.inOnlineRoom && victim.id === this.selfId) {
             this.mp.sendKill(
@@ -1141,9 +1328,10 @@ export class IronjawEngine {
 
   private respawnTank(t: TankEntity): void {
     // Pick spawn slot farthest from living rivals
-    let best = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
+    const spawns = this.map.spawnPoints;
+    let best = spawns[Math.floor(Math.random() * spawns.length)];
     let bestScore = -1;
-    for (const s of SPAWN_POINTS) {
+    for (const s of spawns) {
       let minDist = Infinity;
       for (const other of this.tanks.values()) {
         if (other.id === t.id || !other.alive) continue;
@@ -1202,8 +1390,9 @@ export class IronjawEngine {
         }
       }
     }
-    t.x = THREE.MathUtils.clamp(t.x, -MAP_HALF_EXTENT + 2.5, MAP_HALF_EXTENT - 2.5);
-    t.z = THREE.MathUtils.clamp(t.z, -MAP_HALF_EXTENT + 2.5, MAP_HALF_EXTENT - 2.5);
+    const half = this.map.halfExtent;
+    t.x = THREE.MathUtils.clamp(t.x, -half + 2.5, half - 2.5);
+    t.z = THREE.MathUtils.clamp(t.z, -half + 2.5, half - 2.5);
   }
 
   private hasLineOfSight(ax: number, az: number, bx: number, bz: number): boolean {
@@ -1228,8 +1417,9 @@ export class IronjawEngine {
     if (t.aiTimer <= 0) {
       t.aiTimer = 2.0 + Math.random() * 2.5;
       t.aiFireJitter = (Math.random() - 0.5) * 0.14;
-      t.aiWaypointX = (Math.random() - 0.5) * 204;
-      t.aiWaypointZ = (Math.random() - 0.5) * 204;
+      const roam = Math.min(this.map.halfExtent - 25, 240);
+      t.aiWaypointX = (Math.random() - 0.5) * roam * 1.8;
+      t.aiWaypointZ = (Math.random() - 0.5) * roam * 1.8;
     }
 
     // Find closest visible enemy tank
@@ -1304,10 +1494,14 @@ export class IronjawEngine {
       }
 
       if (t.isRemote) {
-        t.x = THREE.MathUtils.damp(t.x, t.targetX, 14, dt);
-        t.z = THREE.MathUtils.damp(t.z, t.targetZ, 14, dt);
-        t.hullYaw = lerpAngle(t.hullYaw, t.targetHullYaw, 1 - Math.exp(-12 * dt));
-        t.turretYaw = lerpAngle(t.turretYaw, t.targetTurretYaw, 1 - Math.exp(-14 * dt));
+        // Light velocity dead-reckoning interpolation for smoother online movement
+        const half = this.map.halfExtent;
+        const predX = THREE.MathUtils.clamp(t.targetX + t.vx * 0.055, -half + 2.5, half - 2.5);
+        const predZ = THREE.MathUtils.clamp(t.targetZ + t.vz * 0.055, -half + 2.5, half - 2.5);
+        t.x = THREE.MathUtils.damp(t.x, predX, 15, dt);
+        t.z = THREE.MathUtils.damp(t.z, predZ, 15, dt);
+        t.hullYaw = lerpAngle(t.hullYaw, t.targetHullYaw, 1 - Math.exp(-13 * dt));
+        t.turretYaw = lerpAngle(t.turretYaw, t.targetTurretYaw, 1 - Math.exp(-15 * dt));
         t.pitch = THREE.MathUtils.damp(t.pitch, t.targetPitch, 14, dt);
       } else if (this.phase === 'COUNTDOWN') {
         // Hold spawn positions cleanly during the 3-2-1 countdown
@@ -1632,6 +1826,35 @@ export class IronjawEngine {
 
   private updateEffects(dt: number): void {
     this.map.radarDish.rotation.y += dt * 0.85;
+    this.map.skyUniforms.uTime.value = this.elapsed;
+
+    // Spin Redline Valley wind turbine rotors (or any rotating landmarks)
+    for (let i = 0; i < this.map.rotatingProps.length; i++) {
+      this.map.rotatingProps[i].rotation.z += dt * (1.05 + (i % 3) * 0.2);
+    }
+
+    // Gentle drifting dust (Desert), snowfall (Alpine), or pollen (Valley)
+    if (this.map.ambientPoints.visible) {
+      if (this.mapId === 'valley') {
+        const self = this.tanks.get(this.selfId);
+        if (self) this.map.ambientPoints.position.set(self.x, 0, self.z);
+      } else {
+        this.map.ambientPoints.position.set(0, 0, 0);
+      }
+      const attr = this.map.ambientPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      const dy = this.map.ambientSpeedY * dt;
+      const dx = this.map.ambientDriftX * dt;
+      const maxY = this.mapId === 'alpine' ? 34 : this.mapId === 'valley' ? 22 : 18;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] += dx;
+        arr[i + 1] += dy;
+        if (arr[i] > 130) arr[i] = -130;
+        else if (arr[i] < -130) arr[i] = 130;
+        if (arr[i + 1] < 0.6) arr[i + 1] = maxY;
+      }
+      attr.needsUpdate = true;
+    }
 
     if (this.muzzleLightTimer > 0) {
       this.muzzleLightTimer -= dt;
@@ -1820,19 +2043,26 @@ export class IronjawEngine {
 
     const self = this.tanks.get(this.selfId);
     const minimap: MinimapPoint[] = [];
+    const half = this.map.halfExtent;
     for (const cr of this.crates) {
       if (cr.active) {
-        minimap.push({ x: cr.x / MAP_HALF_EXTENT, z: cr.z / MAP_HALF_EXTENT, kind: cr.kind });
+        minimap.push({ x: cr.x / half, z: cr.z / half, kind: cr.kind });
       }
     }
     for (const t of this.tanks.values()) {
       if (!t.alive) continue;
       minimap.push({
-        x: t.x / MAP_HALF_EXTENT,
-        z: t.z / MAP_HALF_EXTENT,
+        x: t.x / half,
+        z: t.z / half,
         yaw: t.id === this.selfId ? t.turretYaw : undefined,
         kind: t.id === this.selfId ? 'self' : 'enemy',
       });
+    }
+
+    const includeBoard = force || this.phase !== 'PLAYING' || now - this.lastScoreboardPush > 450;
+    if (includeBoard) {
+      this.lastScoreboardPush = now;
+      this.lastScoreboard = this.buildScoreboard();
     }
 
     this.callbacks.onHudUpdate({
@@ -1859,8 +2089,10 @@ export class IronjawEngine {
       damageFlashSeq: this.damageFlashSeq,
       banner: this.banner,
       killFeed: this.killFeed,
-      scoreboard: force || this.phase !== 'PLAYING' ? this.buildScoreboard() : [],
+      scoreboard: this.lastScoreboard,
       minimap,
+      mapId: this.mapId,
+      pingMs: this.pingMs,
     });
   }
 

@@ -37,7 +37,7 @@ export const PWAInstallButton: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d0e10]/85 p-4">
             <div className="w-full max-w-sm rounded-xl border border-[#e7e2d5]/15 bg-[#14181a] p-5 text-[#f3f0e8] shadow-2xl">
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-xl font-extrabold uppercase tracking-wide">Install Ironjaw</h3>
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wide">Install Tank Rush!</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}

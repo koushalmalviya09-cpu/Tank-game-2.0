@@ -1,4 +1,4 @@
-import type { RemoteShellEvent, RoomPlayer, RoomState, TankLoadoutId } from './types';
+import type { MapId, RemoteShellEvent, RoomPlayer, RoomState, TankLoadoutId } from './types';
 
 const SERVER_URL_STORAGE_KEY = 'ironjaw_server_url';
 
@@ -54,10 +54,12 @@ export function getDefaultServerUrl(): string {
 export interface IronjawMultiplayerHandlers {
   onConnected?: (id: string) => void;
   onConnectionChange?: (connected: boolean) => void;
+  onPing?: (rttMs: number) => void;
   onRoomState?: (room: RoomState) => void;
   onRoomError?: (message: string) => void;
-  onCountdown?: (payload: { endsAt: number; seed: number; roundSeconds: number; targetKills: number; fillBots?: boolean }) => void;
-  onRoundStart?: (payload: { startedAt: number; roundSeconds: number; targetKills: number; seed: number; fillBots?: boolean }) => void;
+  onRoomNotice?: (message: string) => void;
+  onCountdown?: (payload: { endsAt: number; seed: number; roundSeconds: number; targetKills: number; fillBots?: boolean; mapId?: MapId }) => void;
+  onRoundStart?: (payload: { startedAt: number; roundSeconds: number; targetKills: number; seed: number; fillBots?: boolean; mapId?: MapId }) => void;
   onRoundEnd?: (results: RoomPlayer[]) => void;
   onTankState?: (player: RoomPlayer) => void;
   onPlayerLeft?: (id: string) => void;
@@ -81,6 +83,7 @@ export class IronjawMultiplayerClient {
     hullColor: '#b5986f',
   };
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempts = 0;
 
   constructor(handlers: IronjawMultiplayerHandlers) {
@@ -145,9 +148,28 @@ export class IronjawMultiplayerClient {
         // ignore
       }
     }
+    this.stopPingLoop();
     this.handlers.onConnectionChange?.(false);
     this.closed = false;
     this.connect();
+  }
+
+  private startPingLoop(): void {
+    this.stopPingLoop();
+    const sendPing = () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'ping', t: performance.now() }));
+      }
+    };
+    sendPing();
+    this.pingTimer = setInterval(sendPing, 3000);
+  }
+
+  private stopPingLoop(): void {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
   }
 
   connect(): void {
@@ -173,6 +195,7 @@ export class IronjawMultiplayerClient {
     ws.onopen = () => {
       this.reconnectAttempts = 0;
       this.handlers.onConnectionChange?.(true);
+      this.startPingLoop();
       while (this.queue.length > 0 && ws.readyState === WebSocket.OPEN) {
         const msg = this.queue.shift();
         if (msg) ws.send(msg);
@@ -199,6 +222,14 @@ export class IronjawMultiplayerClient {
           this.id = String(data.id);
           this.handlers.onConnected?.(this.id);
           break;
+        case 'pong': {
+          const sent = Number(data.t);
+          if (Number.isFinite(sent) && sent > 0) {
+            const rtt = Math.max(1, Math.min(999, Math.round(performance.now() - sent)));
+            this.handlers.onPing?.(rtt);
+          }
+          break;
+        }
         case 'room:state': {
           const room = data.room as RoomState;
           this.roomCode = room?.code || null;
@@ -208,14 +239,17 @@ export class IronjawMultiplayerClient {
         case 'room:error':
           this.handlers.onRoomError?.(String(data.message || 'Room error'));
           break;
+        case 'room:notice':
+          this.handlers.onRoomNotice?.(String(data.message || ''));
+          break;
         case 'round:countdown':
           this.handlers.onCountdown?.(
-            data as unknown as { endsAt: number; seed: number; roundSeconds: number; targetKills: number; fillBots?: boolean },
+            data as unknown as { endsAt: number; seed: number; roundSeconds: number; targetKills: number; fillBots?: boolean; mapId?: MapId },
           );
           break;
         case 'round:start':
           this.handlers.onRoundStart?.(
-            data as unknown as { startedAt: number; roundSeconds: number; targetKills: number; seed: number; fillBots?: boolean },
+            data as unknown as { startedAt: number; roundSeconds: number; targetKills: number; seed: number; fillBots?: boolean; mapId?: MapId },
           );
           break;
         case 'round:end':
@@ -257,6 +291,7 @@ export class IronjawMultiplayerClient {
 
     ws.onclose = () => {
       if (this.ws === ws) this.ws = null;
+      this.stopPingLoop();
       this.handlers.onConnectionChange?.(false);
       if (!this.closed && (this.roomCode || this.reconnectAttempts < 3)) {
         const delay = Math.min(8000, 1500 * Math.pow(1.6, this.reconnectAttempts));
@@ -280,10 +315,10 @@ export class IronjawMultiplayerClient {
     }
   }
 
-  createRoom(name: string, loadoutId: TankLoadoutId, hullColor: string): void {
+  createRoom(name: string, loadoutId: TankLoadoutId, hullColor: string, mapId: MapId = 'desert'): void {
     this.profile = { name, loadoutId, hullColor };
     this.roomCode = null;
-    this.sendNow({ type: 'room:create', name, loadoutId, hullColor });
+    this.sendNow({ type: 'room:create', name, loadoutId, hullColor, mapId });
   }
 
   joinRoom(code: string, name: string, loadoutId: TankLoadoutId, hullColor: string): void {
@@ -299,7 +334,7 @@ export class IronjawMultiplayerClient {
     }
   }
 
-  updateSettings(settings: { fillBots?: boolean; targetKills?: number }): void {
+  updateSettings(settings: { fillBots?: boolean; targetKills?: number; mapId?: MapId }): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.roomCode) {
       this.ws.send(JSON.stringify({ type: 'room:settings', ...settings }));
     }
@@ -352,6 +387,7 @@ export class IronjawMultiplayerClient {
     this.closed = true;
     this.roomCode = null;
     this.queue = [];
+    this.stopPingLoop();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

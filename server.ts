@@ -12,6 +12,7 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'finished';
 type LoadoutId = 'sandstorm' | 'viper' | 'ironclad';
+type MapId = 'desert' | 'alpine' | 'valley';
 
 interface RoomPlayerRecord {
   id: string;
@@ -41,11 +42,13 @@ interface RoomRecord {
   roundSeconds: number;
   targetKills: number;
   fillBots: boolean;
+  mapId: MapId;
   countdownEndsAt: number | null;
   startedAt: number | null;
   seed: number;
   players: Map<string, RoomPlayerRecord>;
   sockets: Map<string, WebSocket>;
+  recentKills: Map<string, number>;
   countdownTimer: ReturnType<typeof setTimeout> | null;
   roundTimer: ReturnType<typeof setTimeout> | null;
   emptyTimer: ReturnType<typeof setTimeout> | null;
@@ -70,6 +73,21 @@ const SPAWN_SLOTS: Array<{ x: number; z: number; yaw: number }> = [
   { x: 92, z: 0, yaw: -Math.PI * 0.5 },
 ];
 
+const VALLEY_SPAWN_SLOTS: Array<{ x: number; z: number; yaw: number }> = [
+  { x: -135, z: -85, yaw: Math.PI * 0.3 },
+  { x: 135, z: 75, yaw: -Math.PI * 0.7 },
+  { x: 135, z: -85, yaw: -Math.PI * 0.3 },
+  { x: -135, z: 75, yaw: Math.PI * 0.7 },
+  { x: 0, z: -175, yaw: 0 },
+  { x: 0, z: 215, yaw: Math.PI },
+  { x: -210, z: 0, yaw: Math.PI * 0.5 },
+  { x: 210, z: 0, yaw: -Math.PI * 0.5 },
+];
+
+function spawnSlotsForMap(mapId: MapId) {
+  return mapId === 'valley' ? VALLEY_SPAWN_SLOTS : SPAWN_SLOTS;
+}
+
 function makeRoomCode(): string {
   for (let attempt = 0; attempt < 24; attempt++) {
     let code = '';
@@ -90,6 +108,11 @@ function cleanName(raw: unknown): string {
 function cleanLoadout(raw: unknown): LoadoutId {
   if (raw === 'viper' || raw === 'ironclad') return raw;
   return 'sandstorm';
+}
+
+function cleanMapId(raw: unknown): MapId {
+  if (raw === 'alpine' || raw === 'valley') return raw;
+  return 'desert';
 }
 
 function maxHpForLoadout(id: LoadoutId): number {
@@ -130,6 +153,7 @@ function serializeRoom(room: RoomRecord) {
     roundSeconds: room.roundSeconds,
     targetKills: room.targetKills,
     fillBots: room.fillBots,
+    mapId: room.mapId,
     countdownEndsAt: room.countdownEndsAt,
     startedAt: room.startedAt,
     seed: room.seed,
@@ -154,8 +178,9 @@ function clearTimers(room: RoomRecord) {
 
 function resetPlayersForMatch(room: RoomRecord) {
   const arr = Array.from(room.players.values());
+  const slots = spawnSlotsForMap(room.mapId);
   arr.forEach((p, idx) => {
-    const slot = SPAWN_SLOTS[idx % SPAWN_SLOTS.length];
+    const slot = slots[idx % slots.length];
     p.x = slot.x;
     p.z = slot.z;
     p.vx = 0;
@@ -193,7 +218,11 @@ function leaveRoom(ws: WebSocket) {
 
   if (room.hostId === meta.id) {
     const nextHost = room.players.keys().next().value;
-    if (nextHost) room.hostId = nextHost;
+    if (nextHost) {
+      room.hostId = nextHost;
+      const nextName = room.players.get(nextHost)?.name || 'Commander';
+      broadcast(room, { type: 'room:notice', message: `${nextName} is now the room host.` });
+    }
   }
 
   broadcast(room, { type: 'player:left', id: meta.id });
@@ -280,12 +309,18 @@ async function startServer() {
       if (!meta || typeof msg.type !== 'string') return;
 
       switch (msg.type) {
+        case 'ping': {
+          send(ws, { type: 'pong', t: typeof msg.t === 'number' ? msg.t : 0 });
+          break;
+        }
+
         case 'room:create': {
           leaveRoom(ws);
           const code = makeRoomCode();
+          const mapId = cleanMapId(msg.mapId);
           const loadoutId = cleanLoadout(msg.loadoutId);
           const maxHp = maxHpForLoadout(loadoutId);
-          const slot = SPAWN_SLOTS[0];
+          const slot = spawnSlotsForMap(mapId)[0];
           const player: RoomPlayerRecord = {
             id: meta.id,
             name: cleanName(msg.name),
@@ -314,11 +349,13 @@ async function startServer() {
             roundSeconds: ROUND_SECONDS,
             targetKills: TARGET_KILLS,
             fillBots: true,
+            mapId,
             countdownEndsAt: null,
             startedAt: null,
             seed: crypto.randomInt(1, 2_000_000_000),
             players: new Map([[meta.id, player]]),
             sockets: new Map([[meta.id, ws]]),
+            recentKills: new Map(),
             countdownTimer: null,
             roundTimer: null,
             emptyTimer: null,
@@ -348,7 +385,8 @@ async function startServer() {
             room.emptyTimer = null;
           }
 
-          const slot = SPAWN_SLOTS[room.players.size % SPAWN_SLOTS.length];
+          const slots = spawnSlotsForMap(room.mapId);
+          const slot = slots[room.players.size % slots.length];
           const loadoutId = cleanLoadout(msg.loadoutId);
           const maxHp = maxHpForLoadout(loadoutId);
           const player: RoomPlayerRecord = {
@@ -389,6 +427,7 @@ async function startServer() {
               roundSeconds: remaining,
               targetKills: room.targetKills,
               fillBots: room.fillBots,
+              mapId: room.mapId,
               seed: room.seed,
             });
           } else if (room.phase === 'countdown' && room.countdownEndsAt) {
@@ -399,6 +438,7 @@ async function startServer() {
               roundSeconds: room.roundSeconds,
               targetKills: room.targetKills,
               fillBots: room.fillBots,
+              mapId: room.mapId,
             });
           }
           break;
@@ -431,6 +471,9 @@ async function startServer() {
             const tk = Math.round(msg.targetKills);
             room.targetKills = Math.min(30, Math.max(5, tk));
           }
+          if (msg.mapId === 'desert' || msg.mapId === 'alpine' || msg.mapId === 'valley') {
+            room.mapId = msg.mapId;
+          }
           broadcast(room, { type: 'room:state', room: serializeRoom(room) });
           break;
         }
@@ -452,6 +495,7 @@ async function startServer() {
           room.phase = 'countdown';
           room.countdownEndsAt = Date.now() + 3000;
           room.startedAt = null;
+          room.recentKills.clear();
           resetPlayersForMatch(room);
 
           broadcast(room, {
@@ -461,6 +505,7 @@ async function startServer() {
             roundSeconds: room.roundSeconds,
             targetKills: room.targetKills,
             fillBots: room.fillBots,
+            mapId: room.mapId,
           });
           broadcast(room, { type: 'room:state', room: serializeRoom(room) });
 
@@ -475,6 +520,7 @@ async function startServer() {
               roundSeconds: room.roundSeconds,
               targetKills: room.targetKills,
               fillBots: room.fillBots,
+              mapId: room.mapId,
               seed: room.seed,
             });
             broadcast(room, { type: 'room:state', room: serializeRoom(room) });
@@ -506,8 +552,8 @@ async function startServer() {
           const p = room?.players.get(meta.id);
           if (!room || !p) return;
 
-          p.x = safeNum(msg.x, p.x, -125, 125);
-          p.z = safeNum(msg.z, p.z, -125, 125);
+          p.x = safeNum(msg.x, p.x, -620, 620);
+          p.z = safeNum(msg.z, p.z, -620, 620);
           p.vx = safeNum(msg.vx, p.vx, -60, 60);
           p.vz = safeNum(msg.vz, p.vz, -60, 60);
           p.hullYaw = safeNum(msg.hullYaw, p.hullYaw, -Math.PI * 100, Math.PI * 100);
@@ -536,9 +582,9 @@ async function startServer() {
               type: 'shell:fire',
               shell: {
                 ownerId: meta.id,
-                x: safeNum(msg.x, 0, -125, 125),
+                x: safeNum(msg.x, 0, -620, 620),
                 y: safeNum(msg.y, 1.9, 0, 20),
-                z: safeNum(msg.z, 0, -125, 125),
+                z: safeNum(msg.z, 0, -620, 620),
                 vx: safeNum(msg.vx, 0, -180, 180),
                 vy: safeNum(msg.vy, 0, -80, 80),
                 vz: safeNum(msg.vz, 0, -180, 180),
@@ -563,8 +609,8 @@ async function startServer() {
             type: 'tank:hit',
             fromId: meta.id,
             damage: safeNum(msg.damage, 35, 5, 95),
-            fromX: safeNum(msg.fromX, 0, -125, 125),
-            fromZ: safeNum(msg.fromZ, 0, -125, 125),
+            fromX: safeNum(msg.fromX, 0, -620, 620),
+            fromZ: safeNum(msg.fromZ, 0, -620, 620),
           });
           break;
         }
@@ -576,6 +622,11 @@ async function startServer() {
           const victimId = typeof msg.victimId === 'string' ? msg.victimId : meta.id;
           const killerId = typeof msg.killerId === 'string' ? msg.killerId : meta.id;
           if (killerId === victimId) return;
+          // Duplicate-kill guard: prevent double-counting the same victim within 1.5s
+          const nowMs = Date.now();
+          const lastKillMs = room.recentKills.get(victimId) || 0;
+          if (nowMs - lastKillMs < 1500) return;
+          room.recentKills.set(victimId, nowMs);
           const victim = room.players.get(victimId);
           if (victim) {
             victim.alive = false;
@@ -643,7 +694,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Ironjaw server running on http://localhost:${PORT}`);
+    console.log(`Tank Rush! server running on http://localhost:${PORT}`);
   });
 }
 

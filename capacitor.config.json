@@ -1,6 +1,6 @@
 {
   "appId": "com.ironjaw.tankbattle",
-  "appName": "Ironjaw",
+  "appName": "Tank Rush!",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#14181a",

@@ -202,6 +202,24 @@ export class IronjawAudio {
     });
   }
 
+  playStreakChime(streak: number): void {
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes = streak >= 4 ? [587.33, 783.99, 1046.5, 1318.5] : streak === 3 ? [587.33, 783.99, 1174.66] : [587.33, 880];
+    notes.forEach((f, i) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = this.ctx!.createGain();
+      g.gain.setValueAtTime(0.16, now + i * 0.065);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.065 + 0.3);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.32);
+    });
+  }
+
   playTick(isGo: boolean): void {
     if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

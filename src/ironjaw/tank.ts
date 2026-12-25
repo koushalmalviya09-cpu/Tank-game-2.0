@@ -63,26 +63,33 @@ export function createTankRig(
   turretHex: string,
   shadowTex: THREE.CanvasTexture,
   castShadow = true,
+  armorBump?: THREE.CanvasTexture,
 ): TankRig {
   const root = new THREE.Group();
   const hull = new THREE.Group();
   root.add(hull);
 
-  // Realistic matte-steel desert military armor materials (NO toy clearcoat!)
+  // Realistic matte-steel military armor materials with rolled-steel bump relief
   const hullMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(hullHex),
-    roughness: 0.68,
-    metalness: 0.28,
+    bumpMap: armorBump,
+    bumpScale: 0.032,
+    roughness: 0.62,
+    metalness: 0.34,
   });
   const camoMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(camoHex),
-    roughness: 0.72,
-    metalness: 0.24,
+    bumpMap: armorBump,
+    bumpScale: 0.028,
+    roughness: 0.68,
+    metalness: 0.28,
   });
   const turretMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(turretHex),
-    roughness: 0.64,
-    metalness: 0.34,
+    bumpMap: armorBump,
+    bumpScale: 0.034,
+    roughness: 0.58,
+    metalness: 0.38,
   });
   const trackMat = new THREE.MeshStandardMaterial({
     color: 0x222220,
@@ -132,6 +139,23 @@ export function createTankRig(
   const louver = new THREE.Mesh(louverGeo, trackMat);
   louver.position.set(0, 1.48, -1.78);
   hull.add(louver);
+
+  // Twin rear armored exhaust pipes + spare diesel fuel drums (sharp chase-cam silhouette!)
+  const exhaustGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.62, 8);
+  exhaustGeo.rotateX(Math.PI / 2);
+  [-0.9, 0.9].forEach((ex) => {
+    const pipe = new THREE.Mesh(exhaustGeo, steelMat);
+    pipe.position.set(ex, 1.24, -2.54);
+    hull.add(pipe);
+  });
+  const spareDrumGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.78, 10);
+  spareDrumGeo.rotateZ(Math.PI / 2);
+  [-0.64, 0.64].forEach((dx) => {
+    const drum = new THREE.Mesh(spareDrumGeo, camoMat);
+    drum.position.set(dx, 1.38, -2.72);
+    drum.castShadow = castShadow;
+    hull.add(drum);
+  });
 
   // Rear brake lights + front headlamps
   const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.08), tailMat);
@@ -199,6 +223,21 @@ export function createTankRig(
   tMesh.castShadow = castShadow;
   tMesh.receiveShadow = true;
   turret.add(tMesh);
+
+  // Turret-cheek ERA reactive armor bricks
+  const eraGeo = new THREE.BoxGeometry(0.46, 0.34, 0.62);
+  [-1.08, 1.08].forEach((ex) => {
+    const sign = Math.sign(ex);
+    const brick1 = new THREE.Mesh(eraGeo, camoMat);
+    brick1.position.set(ex, 0.54, 0.78);
+    brick1.rotation.y = sign * -0.32;
+    brick1.castShadow = castShadow;
+    const brick2 = new THREE.Mesh(eraGeo, camoMat);
+    brick2.position.set(ex * 1.18, 0.52, -0.05);
+    brick2.rotation.y = sign * 0.12;
+    brick2.castShadow = castShadow;
+    turret.add(brick1, brick2);
+  });
 
   // Rear turret stowage bustle rack
   const bustle = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.65), steelMat);
