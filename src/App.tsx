@@ -3,7 +3,6 @@ import {
   Camera,
   Crosshair,
   LogOut,
-  Map as MapIcon,
   Play,
   RotateCcw,
   RotateCw,
@@ -14,8 +13,10 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
+import { CustomizeModal } from './components/CustomizeModal';
 import { IronjawLogo } from './components/IronjawLogo';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -193,6 +194,7 @@ export default function App() {
     return 'high';
   });
   const [boardOpen, setBoardOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [serverUrl, setServerUrl] = useState<string>(() => getSavedServerUrl() || getDefaultServerUrl());
   const [mpOpen, setMpOpen] = useState<boolean>(() => Boolean(getInitialRoomCode()));
   const [connected, setConnected] = useState(false);
@@ -233,6 +235,7 @@ export default function App() {
         setBoardOpen((v) => !v);
       } else if (e.code === 'Escape') {
         setBoardOpen(false);
+        setCustomizeOpen(false);
       }
     };
     window.addEventListener('resize', checkOrientation);
@@ -485,6 +488,7 @@ export default function App() {
   const handlePlaySolo = () => {
     requestAndroidFullscreen();
     setMpOpen(false);
+    setCustomizeOpen(false);
     setBoardOpen(false);
     setResults([]);
     engineRef.current?.setMap(mapId);
@@ -539,7 +543,7 @@ export default function App() {
   const boostPct = Math.max(0, Math.min(100, hud.boostEnergy * 100));
 
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#181512] text-[#f3f0e8] select-none">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#181512] text-[#f3f0e8] select-none">
       {/* Isolated WebGL canvas host */}
       <div ref={mountRef} className="absolute inset-0" />
 
@@ -555,8 +559,8 @@ export default function App() {
       )}
 
       {/* TITLE OVERLAY */}
-      {phase === 'TITLE' && !mpOpen && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-7">
+      {phase === 'TITLE' && !mpOpen && !customizeOpen && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-6">
           {/* Top row */}
           <div className="flex items-start justify-between gap-3">
             <IronjawLogo />
@@ -601,135 +605,61 @@ export default function App() {
             </div>
           </div>
 
-          {/* Bottom-left compact loadout + CTA cluster */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="pointer-events-auto space-y-2.5 max-w-2xl">
-              {/* Callsign + Battlefield Map Row */}
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="flex items-center gap-2 rounded-lg bg-[#14181a]/90 border border-[#e7e2d5]/22 px-2.5 py-1.5 sm:w-44 shrink-0">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#f59e0b] shrink-0">Name</span>
-                  <input
-                    type="text"
-                    maxLength={14}
-                    value={playerName}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    placeholder="Callsign"
-                    aria-label="Player callsign"
-                    className="w-full min-w-0 bg-transparent text-sm font-bold text-[#f7f3ea] placeholder:text-[#7e796e] focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 flex-1">
-                  {MAP_OPTIONS.map((m) => {
-                    const active = mapId === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => handleMapChange(m.id)}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#1c1a15]/95 border-[#f59e0b] text-[#fffbeb]'
-                            : 'bg-[#14181a]/84 border-[#e7e2d5]/18 text-[#d4cec0] hover:border-[#e7e2d5]/40'
-                        }`}
-                      >
-                        <MapIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#f59e0b]' : 'text-[#8e887b]'}`} />
-                        <div className="min-w-0">
-                          <div className="font-display text-xs sm:text-sm font-extrabold uppercase leading-none truncate">
-                            {m.id === 'valley' ? 'Redline Valley' : m.name}
-                          </div>
-                          <div className="text-[9px] font-medium text-[#aba394] truncate">{m.tagline}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Loadout picker */}
-              <div className="grid grid-cols-3 gap-2">
-                {TANK_LOADOUTS.map((l) => {
-                  const active = l.id === loadoutId;
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => handleLoadoutChange(l.id)}
-                      className={`text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#1c1a15]/94 border-[#f59e0b] text-[#fffbeb]'
-                          : 'bg-[#14181a]/84 border-[#e7e2d5]/18 text-[#d4cec0] hover:border-[#e7e2d5]/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-display text-sm sm:text-base font-extrabold leading-tight truncate">
-                          {l.name.replace('M1 ', '')}
-                        </span>
-                        <span
-                          className="w-2.5 h-2.5 rounded-[2px] border border-black/50 shrink-0"
-                          style={{ backgroundColor: l.hullColor }}
-                        />
-                      </div>
-                      <div className="mt-0.5 text-[10px] font-medium text-[#aba394] tabular-nums">
-                        {l.maxHp} HP · {l.damage} DMG
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Live 10-color paint bar */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {TANK_PAINTS.map((p) => {
-                  const selected = p.id === paintId;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handlePaintChange(p.id)}
-                      title={p.name}
-                      aria-label={p.name}
-                      className={`w-6 h-6 rounded-[5px] border-2 transition-transform cursor-pointer ${
-                        selected
-                          ? 'scale-110 border-[#fbbf24] shadow-[0_0_10px_rgba(245,158,11,0.5)]'
-                          : 'border-white/25 hover:border-white/60'
-                      }`}
-                      style={{ backgroundColor: p.hullColor }}
+          {/* Clean Bottom Bar — Customize on left, Play Offline & Play Online pinned bottom-right */}
+          <div className="flex items-end justify-between gap-3">
+            {/* Bottom-left: Customize button with current loadout summary */}
+            <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(true)}
+                className="flex items-center gap-2.5 px-4 py-2.5 sm:px-5 sm:py-3 rounded-lg bg-[#14181a]/92 border border-[#e7e2d5]/28 text-[#f7f3ea] hover:border-[#f59e0b] hover:bg-[#1f2428] transition-colors shadow-[0_6px_20px_rgba(0,0,0,0.55)] cursor-pointer"
+              >
+                <Wrench className="w-4 h-4 sm:w-5 sm:h-5 text-[#f59e0b] shrink-0" />
+                <div className="text-left leading-tight">
+                  <div className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wider">
+                    Customize
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-[#c7c0b2] whitespace-nowrap">
+                    <span
+                      className="w-2.5 h-2.5 rounded-[2px] border border-white/30 shrink-0"
+                      style={{ backgroundColor: selectedPaint.hullColor }}
                     />
-                  );
-                })}
-                <span className="ml-1 text-[10px] font-bold uppercase tracking-wider text-[#e6dfd1]/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                  {selectedPaint.name}
-                </span>
+                    <span>{selectedLoadout.name.replace('M1 ', '')}</span>
+                    <span className="text-[#6f6a60]">·</span>
+                    <span>{(MAP_OPTIONS.find((m) => m.id === mapId)?.name || 'Desert').split(' ')[0]}</span>
+                  </div>
+                </div>
+              </button>
+              <div className="hidden sm:block text-[10px] uppercase tracking-[0.16em] text-[#e6dfd1]/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+                Game by <span className="text-[#fbbf24] font-bold">K@ushal</span>
               </div>
+            </div>
 
-              {/* Primary CTAs */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handlePlaySolo}
-                  className="flex items-center gap-2 px-7 py-3 rounded-lg bg-[#f59e0b] text-[#14181a] font-display text-2xl font-black uppercase tracking-wider shadow-[0_6px_22px_rgba(245,158,11,0.35)] hover:bg-[#fbbf24] transition-colors cursor-pointer"
-                >
-                  <Play className="w-5 h-5 fill-current" />
-                  Play Now
-                </button>
+            {/* Bottom-right: Play Offline & Play Online always clearly visible */}
+            <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setMpError(null);
+                    setCustomizeOpen(false);
                     setMpOpen(true);
                   }}
-                  className="flex items-center gap-2 px-5 py-3 rounded-lg bg-[#14181a]/92 border border-[#e7e2d5]/28 text-[#f7f3ea] font-display text-xl font-extrabold uppercase tracking-wider hover:bg-[#23292d] transition-colors cursor-pointer"
+                  className="flex items-center gap-2 px-4 py-2.5 sm:px-5 sm:py-3 rounded-lg bg-[#14181a]/92 border border-[#e7e2d5]/28 text-[#f7f3ea] font-display text-lg sm:text-xl font-extrabold uppercase tracking-wider hover:bg-[#23292d] transition-colors shadow-[0_6px_20px_rgba(0,0,0,0.55)] cursor-pointer whitespace-nowrap"
                 >
                   <Users className="w-4 h-4 text-[#f59e0b]" />
-                  Online Room
+                  Play Online
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePlaySolo}
+                  className="flex items-center gap-2 px-5 py-2.5 sm:px-7 sm:py-3 rounded-lg bg-[#f59e0b] text-[#14181a] font-display text-xl sm:text-2xl font-black uppercase tracking-wider shadow-[0_6px_22px_rgba(245,158,11,0.38)] hover:bg-[#fbbf24] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+                  Play Offline
                 </button>
               </div>
-            </div>
-
-            <div className="text-[11px] font-semibold tracking-wide text-[#efeae0]/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] sm:text-right">
-              <div className="uppercase text-[#f59e0b] font-bold">{selectedLoadout.role}</div>
-              <div>Left Stick Move · Right Pad Aim · Fire & Boost</div>
-              <div className="mt-1 text-[10px] uppercase tracking-[0.16em] text-[#e6dfd1]/75">
+              <div className="text-[10px] font-semibold tracking-wide text-[#efeae0]/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] sm:hidden">
                 Game by <span className="text-[#fbbf24] font-bold">K@ushal</span>
               </div>
             </div>
@@ -1267,6 +1197,20 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* CUSTOMIZE GARAGE MODAL */}
+      <CustomizeModal
+        open={customizeOpen}
+        playerName={playerName}
+        loadoutId={loadoutId}
+        paintId={paintId}
+        mapId={mapId}
+        onNameChange={handleNameChange}
+        onLoadoutChange={handleLoadoutChange}
+        onPaintChange={handlePaintChange}
+        onMapChange={handleMapChange}
+        onClose={() => setCustomizeOpen(false)}
+      />
 
       {/* MULTIPLAYER MODAL */}
       <MultiplayerModal
