@@ -592,14 +592,16 @@ export function createDesertOutpostMap(textures: DesertTextures): BattleMap {
 export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
   const group = new THREE.Group();
   const obstacles: BoxObstacle[] = [];
+  const rotatingProps: THREE.Object3D[] = [];
+  const dummy = new THREE.Object3D();
 
   // 1. Crisp drifted snowfield ground with linear bump relief
   const snowGroundMat = new THREE.MeshStandardMaterial({
     map: textures.snowAlbedo,
     roughnessMap: textures.snowRoughness,
     bumpMap: textures.snowBump,
-    bumpScale: 0.12,
-    roughness: 0.9,
+    bumpScale: 0.14,
+    roughness: 0.88,
     metalness: 0.04,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(660, 660), snowGroundMat);
@@ -607,44 +609,67 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
   ground.receiveShadow = true;
   group.add(ground);
 
-  // 2. Central Frozen Glacial Lake — low-roughness reflective blue ice disk
+  // 2. Central Cracked Glacial Ice Arena (wider organic feel + crevasse accent strips)
   const iceMat = new THREE.MeshStandardMaterial({
     map: textures.iceAlbedo,
     roughnessMap: textures.iceRoughness,
-    roughness: 0.24,
-    metalness: 0.18,
+    roughness: 0.2,
+    metalness: 0.22,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const lake = new THREE.Mesh(new THREE.CircleGeometry(36, 40), iceMat);
+  const lake = new THREE.Mesh(new THREE.CircleGeometry(42, 48), iceMat);
   lake.rotation.x = -Math.PI / 2;
   lake.position.y = 0.028;
   lake.receiveShadow = true;
   group.add(lake);
 
-  // Outer frozen shoreline ring apron
+  // Dark glacial deep-ice fissure lines across the central lake
+  const fissureMat = new THREE.MeshStandardMaterial({
+    color: 0x3b7899,
+    roughness: 0.28,
+    metalness: 0.18,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const fissureSpecs: Array<[number, number, number, number, number]> = [
+    [-6, -4, 46, 0.7, 0.38],
+    [8, 5, 34, 0.55, -0.62],
+    [-4, 14, 28, 0.45, 0.95],
+    [14, -12, 22, 0.4, 0.15],
+  ];
+  fissureSpecs.forEach(([fx, fz, fl, fw, rot]) => {
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(fl, fw), fissureMat);
+    f.rotation.x = -Math.PI / 2;
+    f.rotation.z = rot;
+    f.position.set(fx, 0.032, fz);
+    group.add(f);
+  });
+
+  // Outer compacted snow-bank shoreline ring
   const shoreMat = new THREE.MeshStandardMaterial({
-    color: 0xb7c9d8,
-    roughness: 0.65,
-    metalness: 0.08,
+    color: 0xb7cddf,
+    roughness: 0.68,
+    metalness: 0.06,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
   });
-  const shoreRing = new THREE.Mesh(new THREE.RingGeometry(35.2, 39.2, 40), shoreMat);
+  const shoreRing = new THREE.Mesh(new THREE.RingGeometry(40.8, 45.2, 48), shoreMat);
   shoreRing.rotation.x = -Math.PI / 2;
   shoreRing.position.y = 0.025;
   shoreRing.receiveShadow = true;
   group.add(shoreRing);
 
-  // 3. Compacted Frost Supply Roads radiating from the central lake to all 4 bunker districts
+  // 3. Compacted Frost Supply Causeways + Twin Research Helipads
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.asphaltAlbedo,
     bumpMap: textures.asphaltBump,
     bumpScale: 0.05,
-    color: 0xb8c6d1,
-    roughness: 0.72,
+    color: 0xaab8c4,
+    roughness: 0.74,
     metalness: 0.08,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -658,16 +683,34 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     r.receiveShadow = true;
     group.add(r);
   };
-  // North/South and East/West concrete causeway avenues
   addRoad(18, 240, 0, 0, 0, 0.036);
   addRoad(18, 240, 0, 0, Math.PI / 2, 0.039);
-  // Outer patrol ring road
   addRoad(12, 180, -86, 0, 0, 0.032);
   addRoad(12, 180, 86, 0, 0, 0.032);
   addRoad(12, 184, 0, -86, Math.PI / 2, 0.034);
   addRoad(12, 184, 0, 86, Math.PI / 2, 0.034);
 
-  // Shared arctic industrial materials
+  // Twin orange-marked polar research helipads (NW & SE flanks, clear of spawns)
+  const helipadMat = new THREE.MeshStandardMaterial({
+    map: textures.helipadAlbedo,
+    roughness: 0.76,
+    metalness: 0.1,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  for (const [hx, hz] of [
+    [-58, -22],
+    [58, 22],
+  ] as Array<[number, number]>) {
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), helipadMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(hx, 0.044, hz);
+    pad.receiveShadow = true;
+    group.add(pad);
+  }
+
+  // Shared arctic research station materials
   const slateWallMat = new THREE.MeshStandardMaterial({
     map: textures.rockSlateAlbedo,
     bumpMap: textures.concreteBump,
@@ -679,14 +722,45 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     map: textures.concreteAlbedo,
     bumpMap: textures.concreteBump,
     bumpScale: 0.08,
-    color: 0xd0d8de,
+    color: 0xd0dce6,
     roughness: 0.82,
     metalness: 0.06,
   });
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x38434e,
+    color: 0x334150,
     roughness: 0.42,
     metalness: 0.78,
+  });
+  const domeShellMat = new THREE.MeshStandardMaterial({
+    color: 0xe6f0f8,
+    roughness: 0.34,
+    metalness: 0.24,
+  });
+  const glassBandMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.35,
+    roughness: 0.18,
+    metalness: 0.65,
+  });
+  const amberMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.45,
+    roughness: 0.38,
+    metalness: 0.35,
+  });
+  const rescueOrangeMat = new THREE.MeshStandardMaterial({
+    color: 0xd95f1e,
+    roughness: 0.48,
+    metalness: 0.32,
+  });
+  const iceSpireMat = new THREE.MeshStandardMaterial({
+    color: 0x8fd0ef,
+    roughness: 0.22,
+    metalness: 0.26,
+    transparent: true,
+    opacity: 0.88,
   });
   const containerMats = [
     new THREE.MeshStandardMaterial({
@@ -742,92 +816,222 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     return mesh;
   };
 
-  // 4. Polar Outpost Shipping Containers (distinct frost-blue, rescue-orange, slate silhouettes)
-  // Spawn slots kept completely clear: [-82,-64], [82,64], [82,-64], [-82,64], [0,-92], [0,92], [-92,0], [92,0]
+  // 4. Three Geodesic Polar Research Domes (iconic Glacier Station landmarks)
+  const addResearchDome = (id: string, dx: number, dz: number, radius: number, accentMat: THREE.Material) => {
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(radius + 1.0, radius + 1.4, 1.5, 16), steelMat);
+    plinth.position.set(dx, 0.75, dz);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    group.add(plinth);
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      domeShellMat,
+    );
+    dome.position.set(dx, 1.45, dz);
+    dome.castShadow = true;
+    dome.receiveShadow = true;
+    group.add(dome);
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.94, 0.36, 8, 24), accentMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(dx, 3.2, dz);
+    group.add(ring);
+
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 4.6, 6), steelMat);
+    mast.position.set(dx, radius + 3.2, dz);
+    group.add(mast);
+
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    beacon.position.set(dx, radius + 5.6, dz);
+    group.add(beacon);
+
+    obstacles.push({
+      id,
+      cx: dx,
+      cz: dz,
+      hx: radius * 0.86,
+      hz: radius * 0.86,
+      height: radius + 1.5,
+      kind: 'tower',
+    });
+  };
+  addResearchDome('alp_dome_nw', -58, -68, 9.2, glassBandMat);
+  addResearchDome('alp_dome_se', 58, 68, 9.2, amberMat);
+  addResearchDome('alp_dome_ne', 64, -72, 7.2, glassBandMat);
+
+  // SW Supply Hangar with sloped snow cap
+  addBox('alp_hangar_sw', -62, 74, 16, 5.2, 11, slateWallMat, 'shed');
+  const hangarRoof = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.5, 12.6), containerMats[1]);
+  hangarRoof.position.set(-62, 5.45, 74);
+  hangarRoof.castShadow = true;
+  group.add(hangarRoof);
+  const snowCap = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.3, 11.8), snowGroundMat);
+  snowCap.position.set(-62, 5.8, 74);
+  group.add(snowCap);
+
+  // 5. Three Rotating Arctic Weather Turbines (animated via rotatingProps)
+  const turbineMat = new THREE.MeshStandardMaterial({ color: 0xeff6fb, roughness: 0.36, metalness: 0.25 });
+  const bladeGeo = new THREE.BoxGeometry(0.68, 7.2, 0.22);
+  for (const [ti, [tx, tz]] of (
+    [
+      [-74, -22],
+      [74, -22],
+      [0, -76],
+    ] as Array<[number, number]>
+  ).entries()) {
+    addBox(`alp_wt_${ti}`, tx, tz, 4.2, 1.3, 4.2, concreteMat, 'wall');
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.65, 18.5, 8), turbineMat);
+    mast.position.set(tx, 10.2, tz);
+    mast.castShadow = true;
+    group.add(mast);
+    const nacelle = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 2.8), rescueOrangeMat);
+    nacelle.position.set(tx, 19.6, tz);
+    group.add(nacelle);
+    const rotor = new THREE.Group();
+    rotor.position.set(tx, 19.6, tz + 1.6);
+    const hub = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 8), steelMat);
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+    for (let b = 0; b < 3; b++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (b * Math.PI * 2) / 3;
+      const blade = new THREE.Mesh(bladeGeo, turbineMat);
+      blade.position.y = 3.7;
+      arm.add(blade);
+      rotor.add(arm);
+    }
+    rotor.rotation.z = ti * 1.1;
+    group.add(rotor);
+    rotatingProps.push(rotor);
+  }
+
+  // 6. Polar Outpost Shipping Containers & Cover Walls (spawns kept clear!)
+  // Clear slots: [-82,-64], [82,64], [82,-64], [-82,64], [0,-92], [0,92], [-92,0], [92,0]
   const containerSpecs: Array<[number, number, number, number, number, number, number?]> = [
-    // Diagonal shields around frozen lake rim
-    [-28, -28, 12, 3.8, 4.2, 1],
-    [28, 28, 12, 3.8, 4.2, 1],
-    [-28, 28, 4.2, 3.8, 12, 2],
-    [28, -28, 4.2, 3.8, 12, 0],
-    // Stacked lake-edge landmark containers
-    [-28, -28, 12, 3.8, 4.2, 0, 3.8],
-    [28, 28, 12, 3.8, 4.2, 2, 3.8],
-    // Outer avenue roadblocks (flanking spawn lanes)
-    [0, -56, 13, 3.6, 4.0, 1],
-    [0, 56, 13, 3.6, 4.0, 0],
-    [-56, 0, 4.0, 3.6, 13, 2],
-    [56, 0, 4.0, 3.6, 13, 1],
-    // NW Research Yard
-    [-56, -44, 15, 3.8, 4.2, 0],
-    [-46, -68, 4.2, 3.8, 14, 1],
-    // SE Fuel Depot
-    [56, 44, 15, 3.8, 4.2, 2],
-    [46, 68, 4.2, 3.8, 14, 1],
-    // SW Radar Staging
-    [-58, 46, 14, 3.8, 4.2, 1],
-    [-46, 68, 4.2, 3.8, 13, 0],
-    // NE Relay Yard
-    [58, -46, 14, 3.8, 4.2, 2],
-    [46, -68, 4.2, 3.8, 13, 0],
+    [-30, -30, 12, 3.8, 4.2, 1],
+    [-30, -30, 12, 3.8, 4.2, 0, 3.8],
+    [30, 30, 12, 3.8, 4.2, 1],
+    [30, 30, 12, 3.8, 4.2, 2, 3.8],
+    [-30, 30, 4.2, 3.8, 12, 2],
+    [30, -30, 4.2, 3.8, 12, 0],
+    [0, -54, 13, 3.6, 4.0, 1],
+    [0, 54, 13, 3.6, 4.0, 0],
+    [-54, 0, 4.0, 3.6, 13, 2],
+    [54, 0, 4.0, 3.6, 13, 1],
+    [-48, -46, 13, 3.8, 4.2, 0],
+    [48, 46, 13, 3.8, 4.2, 2],
+    [-48, 46, 12, 3.8, 4.2, 1],
+    [48, -46, 12, 3.8, 4.2, 0],
   ];
   containerSpecs.forEach(([x, z, sx, sy, sz, matIdx, yBase], i) => {
     addBox(`alp_cont_${i}`, x, z, sx, sy, sz, containerMats[matIdx], 'container', yBase || 0);
   });
 
-  // 5. Reinforced Concrete Bunker Walls & Causeway Parapets
   const wallSpecs: Array<[number, number, number, number, number]> = [
-    [-12, -16, 1.5, 2.1, 8],
-    [12, 16, 1.5, 2.1, 8],
-    [-16, 12, 8, 2.1, 1.5],
-    [16, -12, 8, 2.1, 1.5],
-    [-40, -24, 10, 2.3, 1.6],
-    [40, 24, 10, 2.3, 1.6],
-    [24, -40, 1.6, 2.3, 10],
-    [-24, 40, 1.6, 2.3, 10],
-    [-70, -20, 11, 2.2, 1.6],
-    [70, 20, 11, 2.2, 1.6],
-    [-20, -70, 1.6, 2.2, 11],
-    [20, 70, 1.6, 2.2, 11],
-    [-70, 20, 1.6, 2.2, 10],
-    [70, -20, 1.6, 2.2, 10],
-    [-20, 70, 10, 2.2, 1.6],
-    [20, -70, 10, 2.2, 1.6],
+    [-14, -18, 1.5, 2.1, 8.5],
+    [14, 18, 1.5, 2.1, 8.5],
+    [-18, 14, 8.5, 2.1, 1.5],
+    [18, -14, 8.5, 2.1, 1.5],
+    [-42, -16, 8, 2.1, 1.6],
+    [42, 16, 8, 2.1, 1.6],
+    [16, -42, 1.6, 2.1, 8],
+    [-16, 42, 1.6, 2.1, 8],
+    [-70, -10, 1.6, 2.0, 9],
+    [70, 10, 1.6, 2.0, 9],
+    [-18, -70, 10, 2.1, 1.6],
+    [18, 70, 10, 2.1, 1.6],
   ];
   wallSpecs.forEach(([x, z, sx, sy, sz], i) => {
     addBox(`alp_wall_${i}`, x, z, sx, sy, sz, concreteMat, 'wall');
   });
 
-  // 6. Four Corner Steel-Roofed Arctic Bunkers (kept clear of spawn corners)
-  const addBunker = (id: string, x: number, z: number, roofMat: THREE.Material, sx = 14, sz = 10) => {
-    addBox(id, x, z, sx, 4.6, sz, slateWallMat, 'shed');
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(sx + 1.6, 0.45, sz + 1.6), roofMat);
-    roof.position.set(x, 4.82, z);
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    group.add(roof);
-    const snowCap = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.8, 0.25, sz + 0.8), snowGroundMat);
-    snowCap.position.set(x, 5.14, z);
-    snowCap.receiveShadow = true;
-    group.add(snowCap);
+  // 7. Parked Rescue-Orange Tracked Snowcat Utility Vehicles (near domes & hangar)
+  const addSnowcat = (id: string, sx: number, sz: number, rotY: number) => {
+    const rig = new THREE.Group();
+    rig.position.set(sx, 0, sz);
+    rig.rotation.y = rotY;
+    const tracks = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 5.4), steelMat);
+    tracks.position.y = 0.45;
+    tracks.castShadow = true;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.9, 2.6), rescueOrangeMat);
+    cab.position.set(0, 1.75, 0.9);
+    cab.castShadow = true;
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 0.2), glassBandMat);
+    glass.position.set(0, 2.0, 2.15);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.1, 2.4), domeShellMat);
+    bed.position.set(0, 1.35, -1.4);
+    bed.castShadow = true;
+    rig.add(tracks, cab, glass, bed);
+    group.add(rig);
+    obstacles.push({ id, cx: sx, cz: sz, hx: 2.3, hz: 2.7, height: 2.7, kind: 'container' });
   };
-  addBunker('alp_bunker_nw', -64, -74, containerMats[2], 15, 10);
-  addBunker('alp_bunker_se', 64, 74, containerMats[1], 15, 10);
-  addBunker('alp_bunker_sw', -66, 76, containerMats[0], 13, 9);
-  addBunker('alp_bunker_ne', 66, -76, containerMats[2], 13, 9);
+  addSnowcat('alp_cat_1', -44, -64, 0.35);
+  addSnowcat('alp_cat_2', 44, 62, -2.7);
+  addSnowcat('alp_cat_3', -44, 68, 1.2);
 
-  // 7. Northern Polar Comms Radar Tower
-  const radarDish = addRadarTower(group, addBox, 0, -74, slateWallMat, steelMat, 0xe8eff5, 0x38bdf8);
+  // 8. South Polar Comms Radar Tower
+  const radarDish = addRadarTower(group, addBox, 0, 74, slateWallMat, steelMat, 0xe8f2fa, 0x38bdf8);
 
-  // 8. Perimeter Granite Retaining Walls
-  const wallH = 4.2;
+  // 9. Perimeter Granite Retaining Walls
+  const wallH = 4.4;
   const edge = MAP_HALF_EXTENT + 1.5;
   addBox('alp_bound_n', 0, -edge, MAP_HALF_EXTENT * 2 + 6, wallH, 3, slateWallMat, 'wall');
   addBox('alp_bound_s', 0, edge, MAP_HALF_EXTENT * 2 + 6, wallH, 3, slateWallMat, 'wall');
   addBox('alp_bound_w', -edge, 0, 3, wallH, MAP_HALF_EXTENT * 2 + 6, slateWallMat, 'wall');
   addBox('alp_bound_e', edge, 0, 3, wallH, MAP_HALF_EXTENT * 2 + 6, slateWallMat, 'wall');
 
-  // 9. Instanced Snow-Dusted Alpine Pine Forest (36 lush multi-tiered evergreen trees!)
+  // 10. Instanced Floodlight Towers along perimeter patrol road (16 towers with warm glowing lamps)
+  const floodCoords: Array<[number, number]> = [
+    [-11, -98], [11, -98], [-11, 98], [11, 98],
+    [-98, -11], [-98, 11], [98, -11], [98, 11],
+    [-46, -40], [46, 40], [-46, 40], [46, -40],
+    [-76, -46], [76, 46], [-76, 46], [76, -46],
+  ];
+  const fPoleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.24, 10.2, 6), steelMat, floodCoords.length);
+  const fHeadInst = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.6, 0.65, 0.55),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+    floodCoords.length,
+  );
+  floodCoords.forEach(([x, z], idx) => {
+    dummy.position.set(x, 5.1, z);
+    dummy.rotation.set(0, Math.atan2(-x, -z), 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    fPoleInst.setMatrixAt(idx, dummy.matrix);
+    dummy.position.set(x, 10.35, z);
+    dummy.updateMatrix();
+    fHeadInst.setMatrixAt(idx, dummy.matrix);
+  });
+  [fPoleInst, fHeadInst].forEach((inst) => {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    group.add(inst);
+  });
+
+  // 11. Instanced Crystalline Glacial Ice Spires ringing the outer ridge (24 spires)
+  const spireCoords: Array<[number, number, number]> = [
+    [-108, -74, 1.4], [-112, -32, 1.2], [-112, 34, 1.3], [-108, 76, 1.5],
+    [108, -76, 1.45], [112, -30, 1.25], [112, 36, 1.35], [108, 78, 1.5],
+    [-72, -108, 1.3], [-30, -112, 1.4], [32, -112, 1.3], [74, -108, 1.5],
+    [-74, 108, 1.35], [-28, 112, 1.2], [30, 112, 1.4], [72, 108, 1.3],
+    [-40, -34, 0.65], [40, 34, 0.7], [-40, 34, 0.6], [40, -34, 0.65],
+    [-98, -102, 1.7], [98, 102, 1.6], [-98, 102, 1.55], [98, -102, 1.7],
+  ];
+  const spireInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.9, 7.2, 5), iceSpireMat, spireCoords.length);
+  spireCoords.forEach(([x, z, sc], idx) => {
+    dummy.position.set(x, 3.0 * sc, z);
+    dummy.rotation.set((idx % 3 - 1) * 0.14, idx * 1.3, (idx % 2 === 0 ? 1 : -1) * 0.12);
+    dummy.scale.set(sc * 0.9, sc * 1.15, sc * 0.9);
+    dummy.updateMatrix();
+    spireInst.setMatrixAt(idx, dummy.matrix);
+  });
+  spireInst.instanceMatrix.needsUpdate = true;
+  spireInst.computeBoundingSphere();
+  group.add(spireInst);
+
+  // 12. Instanced Snow-Dusted Alpine Pine Forest (56 evergreens)
   const pineCoords: Array<[number, number, number]> = [
     [-42, -52, 1.05], [-38, -96, 1.2], [-62, -98, 1.15], [-98, -42, 1.25], [-104, -18, 1.0],
     [42, 52, 1.0], [38, 96, 1.18], [62, 98, 1.1], [98, 42, 1.2], [104, 18, 1.05],
@@ -837,10 +1041,15 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     [-76, -34, 0.95], [76, 34, 0.95], [-76, 34, 0.92], [76, -34, 0.92],
     [-34, -76, 0.98], [34, 76, 0.98], [-34, 76, 0.92], [34, -76, 0.92],
     [-96, -78, 1.12], [96, 78, 1.12], [-96, 78, 1.08], [96, -78, 1.08],
+    [-104, -56, 1.18], [104, 56, 1.2], [-104, 58, 1.05], [104, -58, 1.15],
+    [-54, -106, 1.25], [54, 106, 1.2], [-54, 106, 1.12], [54, -106, 1.22],
+    [-18, -104, 1.05], [18, 104, 1.08], [-18, 104, 1.12], [18, -104, 1.02],
+    [-90, -34, 1.0], [90, 34, 1.0], [-90, 36, 0.95], [90, -36, 0.98],
+    [-34, -92, 0.92], [34, 92, 0.94], [-34, 92, 0.96], [34, -92, 0.95],
   ];
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.96, metalness: 0.0 });
-  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x264234, roughness: 0.92, metalness: 0.0 });
-  const snowTipMat = new THREE.MeshStandardMaterial({ color: 0xe6eff6, roughness: 0.88, metalness: 0.02 });
+  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e3f35, roughness: 0.92, metalness: 0.0 });
+  const snowTipMat = new THREE.MeshStandardMaterial({ color: 0xebf3fa, roughness: 0.86, metalness: 0.02 });
 
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.2, 6);
   const cone1Geo = new THREE.ConeGeometry(2.55, 4.6, 7);
@@ -851,7 +1060,6 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
   const cone1Inst = new THREE.InstancedMesh(cone1Geo, foliageMat, pineCoords.length);
   const cone2Inst = new THREE.InstancedMesh(cone2Geo, foliageMat, pineCoords.length);
   const capInst = new THREE.InstancedMesh(capGeo, snowTipMat, pineCoords.length);
-  const dummy = new THREE.Object3D();
 
   pineCoords.forEach(([x, z, sc], idx) => {
     const rot = idx * 1.37;
@@ -882,14 +1090,15 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     group.add(inst);
   });
 
-  // 10. Instanced Frosted Granite Boulders & Fuel Drums
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x677582, roughness: 0.9, metalness: 0.05 });
+  // 13. Instanced Frosted Granite Boulders & High-Vis Polar Fuel Drums
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x5d6d7d, roughness: 0.9, metalness: 0.05 });
   const rockGeo = new THREE.DodecahedronGeometry(1.2, 0);
   const rockCoords: Array<[number, number, number]> = [
-    [-34, -14, 1.15], [34, 14, 1.2], [-34, 16, 1.0], [34, -16, 1.05],
+    [-38, -14, 1.15], [38, 14, 1.2], [-38, 16, 1.0], [38, -16, 1.05],
     [-94, -22, 1.4], [94, 22, 1.5], [-94, 26, 1.3], [94, -26, 1.45],
     [-22, -94, 1.35], [22, 94, 1.4], [-24, 94, 1.25], [24, -94, 1.35],
     [-110, -58, 1.8], [110, 58, 1.7], [-110, 58, 1.65], [110, -58, 1.85],
+    [-68, -42, 1.1], [68, 42, 1.15], [-68, 44, 1.05], [68, -44, 1.1],
   ];
   const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCoords.length);
   rockCoords.forEach(([x, z, sc], idx) => {
@@ -904,15 +1113,14 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
   rockInst.computeBoundingSphere();
   group.add(rockInst);
 
-  // High-visibility rescue-orange polar fuel drums
-  const drumMat = new THREE.MeshStandardMaterial({ color: 0xd96226, roughness: 0.5, metalness: 0.42 });
   const drumGeo = new THREE.CylinderGeometry(0.5, 0.5, 1.4, 12);
   const drumCoords: Array<[number, number]> = [
-    [-20, -24], [-18.8, -23.4], [20, 24], [18.8, 23.4],
-    [-48, -42], [48, 42], [-50, 48], [50, -48],
-    [-72, -62], [72, 62], [-72, 64], [72, -64],
+    [-22, -26], [-20.8, -25.4], [22, 26], [20.8, 25.4],
+    [-46, -40], [46, 40], [-48, 40], [48, -40],
+    [-70, -60], [70, 60], [-72, 66], [72, -62],
+    [-58, -36], [-56.8, -36.5], [58, 36], [56.8, 36.5],
   ];
-  const drumInst = new THREE.InstancedMesh(drumGeo, drumMat, drumCoords.length);
+  const drumInst = new THREE.InstancedMesh(drumGeo, rescueOrangeMat, drumCoords.length);
   drumCoords.forEach(([x, z], idx) => {
     dummy.position.set(x, 0.7, z);
     dummy.rotation.set(0, idx * 0.8, 0);
@@ -925,22 +1133,22 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
   drumInst.computeBoundingSphere();
   group.add(drumInst);
 
-  // 11. Distant Jagged Snow-Capped Alpine Mountain Ring
-  const mtnRockMat = new THREE.MeshStandardMaterial({ color: 0x566879, roughness: 0.94, metalness: 0.04 });
-  const mtnSnowMat = new THREE.MeshStandardMaterial({ color: 0xeaf2f9, roughness: 0.86, metalness: 0.02 });
+  // 14. Distant Jagged Snow-Capped Alpine Mountain Ring
+  const mtnRockMat = new THREE.MeshStandardMaterial({ color: 0x4b5f73, roughness: 0.94, metalness: 0.04 });
+  const mtnSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef5fc, roughness: 0.86, metalness: 0.02 });
   const peaks: Array<[number, number, number, number]> = [
-    [-195, -182, 76, 92],
-    [-95, -214, 88, 108],
-    [15, -220, 82, 118],
-    [130, -206, 78, 96],
-    [214, -95, 80, 94],
-    [220, 40, 88, 102],
-    [186, 178, 76, 88],
-    [60, 218, 92, 106],
-    [-78, 216, 84, 96],
-    [-194, 176, 80, 92],
-    [-218, 34, 86, 104],
-    [-214, -84, 78, 90],
+    [-195, -182, 76, 98],
+    [-95, -214, 88, 114],
+    [15, -220, 82, 124],
+    [130, -206, 78, 102],
+    [214, -95, 80, 98],
+    [220, 40, 88, 108],
+    [186, 178, 76, 92],
+    [60, 218, 92, 112],
+    [-78, 216, 84, 100],
+    [-194, 176, 80, 96],
+    [-218, 34, 86, 108],
+    [-214, -84, 78, 94],
   ];
   peaks.forEach(([x, z, r, h], idx) => {
     const base = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mtnRockMat);
@@ -954,7 +1162,7 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     group.add(cap);
   });
 
-  // 12. Crisp Alpine Sky Dome + Gentle Falling Snowflakes
+  // 15. Crisp Glacier Sky Dome + Gentle Falling Snowflakes
   const { skyDome, skyUniforms } = createSkyDome([0.45, 0.56, -0.68], 0.58);
   group.add(skyDome);
 
@@ -970,7 +1178,7 @@ export function createAlpineFrostbaseMap(textures: DesertTextures): BattleMap {
     obstacles,
     skyUniforms,
     radarDish,
-    rotatingProps: [],
+    rotatingProps,
     ambientPoints,
     ambientSpeedY: -3.4,
     ambientDriftX: 1.8,
@@ -1557,11 +1765,11 @@ export function createRedlineValleyMap(textures: DesertTextures): BattleMap {
   };
 
   const treeCoords: Array<[number, number, number]> = [];
-  for (let attempt = 0; attempt < 900 && treeCoords.length < 160; attempt++) {
+  for (let attempt = 0; attempt < 1300 && treeCoords.length < 220; attempt++) {
     const tx = (rand() - 0.5) * 1120;
     const tz = (rand() - 0.5) * 1120;
     if (!isClearForProp(tx, tz, 20)) continue;
-    const sc = 1.0 + rand() * 1.1;
+    const sc = 1.0 + rand() * 1.15;
     treeCoords.push([tx, tz, sc]);
   }
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2b, roughness: 0.96, metalness: 0.0 });
@@ -1597,9 +1805,9 @@ export function createRedlineValleyMap(textures: DesertTextures): BattleMap {
     group.add(inst);
   });
 
-  // 10. Instanced Highland Boulders (64 boulders scattered around wilderness ridges)
+  // 10. Instanced Highland Boulders (96 boulders scattered around wilderness ridges)
   const rockCoords: Array<[number, number, number]> = [];
-  for (let attempt = 0; attempt < 400 && rockCoords.length < 64; attempt++) {
+  for (let attempt = 0; attempt < 650 && rockCoords.length < 96; attempt++) {
     const rx = (rand() - 0.5) * 1120;
     const rz = (rand() - 0.5) * 1120;
     if (!isClearForProp(rx, rz, 18)) continue;
@@ -1620,9 +1828,9 @@ export function createRedlineValleyMap(textures: DesertTextures): BattleMap {
   rockInst.computeBoundingSphere();
   group.add(rockInst);
 
-  // 11. Instanced Highway Light Poles along Central Cross Expressways (48 poles)
+  // 11. Instanced Highway Light Poles along Central Cross Expressways (56 poles)
   const poleCoords: Array<[number, number]> = [];
-  for (let d = -420; d <= 420; d += 70) {
+  for (let d = -420; d <= 420; d += 60) {
     if (Math.abs(d) < 75 || Math.abs(d - riverZ) < 35) continue;
     poleCoords.push([16, d], [-16, d], [d, 16], [d, -16]);
   }
@@ -1648,18 +1856,166 @@ export function createRedlineValleyMap(textures: DesertTextures): BattleMap {
     group.add(inst);
   });
 
-  // 12. Instanced Hazard Fuel Drums clustered at Airfield, Refinery, Outposts & Harbor (44 drums)
+  // 11b. Highway Overhead Gantry Sign Arches (clear high overhead clearance)
+  const signGreenMat = new THREE.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.55, metalness: 0.2 });
+  const gantrySpecs: Array<[number, number, boolean]> = [
+    [0, -145, false],
+    [0, 240, false],
+    [-160, 0, true],
+    [160, 0, true],
+  ];
+  gantrySpecs.forEach(([gx, gz, alongX]) => {
+    const g = new THREE.Group();
+    g.position.set(gx, 0, gz);
+    if (alongX) g.rotation.y = Math.PI / 2;
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 13.5, 1.1), steelMat);
+    pL.position.set(-16.5, 6.75, 0);
+    const pR = new THREE.Mesh(new THREE.BoxGeometry(1.1, 13.5, 1.1), steelMat);
+    pR.position.set(16.5, 6.75, 0);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(34, 1.0, 1.0), steelMat);
+    beam.position.set(0, 13.2, 0);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(18, 3.0, 0.5), signGreenMat);
+    board.position.set(0, 13.4, 0.55);
+    g.add(pL, pR, beam, board);
+    group.add(g);
+  });
+
+  // 11c. Concrete Jersey Barriers flanking the 3 River Bridge approaches (lanes kept wide open)
+  const barrierCoords: Array<[number, number]> = [];
+  for (const bx of [-260, 0, 260]) {
+    const halfLane = bx === 0 ? 19.5 : 15.5;
+    for (const side of [-1, 1]) {
+      const bz = riverZ + side * (riverW * 0.5 + 11.5);
+      barrierCoords.push([bx - halfLane, bz], [bx + halfLane, bz]);
+    }
+  }
+  const barrierInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 1.35, 6.8), concreteMat, barrierCoords.length);
+  barrierCoords.forEach(([bx, bz], idx) => {
+    dummy.position.set(bx, 0.68, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    barrierInst.setMatrixAt(idx, dummy.matrix);
+    obstacles.push({ id: `val_jbar_${idx}`, cx: bx, cz: bz, hx: 0.75, hz: 3.4, height: 1.35, kind: 'wall' });
+  });
+  barrierInst.instanceMatrix.needsUpdate = true;
+  barrierInst.computeBoundingSphere();
+  group.add(barrierInst);
+
+  // 11d. North Wind Farm Solar Panel Array (32 angled dark-blue photovoltaic panels)
+  const solarCoords: Array<[number, number]> = [];
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 8; col++) {
+      solarCoords.push([-185 + col * 14, -310 - row * 12]);
+    }
+  }
+  const solarPanelMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.24, metalness: 0.72 });
+  const solarTopInst = new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 0.3, 4.8), solarPanelMat, solarCoords.length);
+  const solarLegInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.34, 2.2, 6), steelMat, solarCoords.length);
+  solarCoords.forEach(([sx, sz], idx) => {
+    dummy.position.set(sx, 2.35, sz);
+    dummy.rotation.set(0.38, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    solarTopInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(sx, 1.1, sz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    solarLegInst.setMatrixAt(idx, dummy.matrix);
+  });
+  [solarTopInst, solarLegInst].forEach((inst) => {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    group.add(inst);
+  });
+
+  // 11e. West Airfield Glowing Runway Approach Edge Beacons (20 marker lights)
+  const beaconCoords: Array<[number, number]> = [];
+  for (let bz = -290; bz <= -40; bz += 27.5) {
+    beaconCoords.push([-321, bz], [-269, bz]);
+  }
+  const beaconInst = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.85, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfde047 }),
+    beaconCoords.length,
+  );
+  beaconCoords.forEach(([bx, bz], idx) => {
+    dummy.position.set(bx, 0.7, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    beaconInst.setMatrixAt(idx, dummy.matrix);
+  });
+  beaconInst.instanceMatrix.needsUpdate = true;
+  beaconInst.computeBoundingSphere();
+  group.add(beaconInst);
+
+  // 11f. Six Parked Tactical Military Cargo Trucks (clear of primary highways)
+  const truckOliveMat = new THREE.MeshStandardMaterial({ color: 0x4b5540, roughness: 0.72, metalness: 0.25 });
+  const truckWheelMat = new THREE.MeshStandardMaterial({ color: 0x1c1e21, roughness: 0.9, metalness: 0.1 });
+  const addCargoTruck = (id: string, tx: number, tz: number, rotY: number) => {
+    const t = new THREE.Group();
+    t.position.set(tx, 0, tz);
+    t.rotation.y = rotY;
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 10.2), steelMat);
+    chassis.position.y = 1.15;
+    chassis.castShadow = true;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.3, 3.0), truckOliveMat);
+    cab.position.set(0, 2.8, 3.1);
+    cab.castShadow = true;
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.6, 6.2), containerMats[0]);
+    bed.position.set(0, 2.95, -1.8);
+    bed.castShadow = true;
+    t.add(chassis, cab, bed);
+    for (const wx of [-2.1, 2.1]) {
+      for (const wz of [-3.4, 0.4, 3.4]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.65, 10), truckWheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, 0.85, wz);
+        t.add(w);
+      }
+    }
+    group.add(t);
+    obstacles.push({ id, cx: tx, cz: tz, hx: 3.1, hz: 5.2, height: 4.2, kind: 'container' });
+  };
+  addCargoTruck('val_trk_1', -215, -168, 0.2);
+  addCargoTruck('val_trk_2', -215, -205, -0.15);
+  addCargoTruck('val_trk_3', 280, -76, 1.45);
+  addCargoTruck('val_trk_4', 325, -72, 1.6);
+  addCargoTruck('val_trk_5', -138, 312, 0.08);
+  addCargoTruck('val_trk_6', 142, 312, -0.12);
+
+  // 11g. Harbor Mooring Bollards (24 yellow dock bollards lining Harbor yards)
+  const bollardCoords: Array<[number, number]> = [];
+  for (let i = 0; i < 6; i++) {
+    bollardCoords.push([-275 + i * 32, 298], [-275 + i * 32, 412], [118 + i * 32, 298], [118 + i * 32, 412]);
+  }
+  const bollardInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.55, 0.72, 1.6, 8), yellowCraneMat, bollardCoords.length);
+  bollardCoords.forEach(([bx, bz], idx) => {
+    dummy.position.set(bx, 0.8, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    bollardInst.setMatrixAt(idx, dummy.matrix);
+  });
+  bollardInst.instanceMatrix.needsUpdate = true;
+  bollardInst.computeBoundingSphere();
+  group.add(bollardInst);
+
+  // 12. Instanced Hazard Fuel Drums clustered at Airfield, Refinery, Outposts & Harbor (64 drums)
   const drumCoords: Array<[number, number]> = [
-    [-245, -145], [-243, -146], [-244, -143], [-328, -95], [-326, -96],
-    [282, -125], [284, -124], [283, -127], [282, -185], [284, -184],
-    [325, -125], [327, -126], [326, -188], [328, -187],
-    [-162, 322], [-160, 323], [-210, 322], [-208, 323],
-    [168, 322], [170, 323], [218, 322], [220, 323],
+    [-245, -145], [-243, -146], [-244, -143], [-328, -95], [-326, -96], [-329, -98],
+    [282, -125], [284, -124], [283, -127], [282, -185], [284, -184], [285, -186],
+    [325, -125], [327, -126], [326, -188], [328, -187], [326, -128], [328, -124],
+    [-162, 322], [-160, 323], [-210, 322], [-208, 323], [-161, 325], [-209, 325],
+    [168, 322], [170, 323], [218, 322], [220, 323], [169, 325], [219, 325],
     [-34, -34], [-32, -35], [34, 34], [32, 35], [34, -34], [-34, 34],
-    [-405, -350], [-403, -351], [405, -350], [403, -351],
-    [-405, 210], [-403, 211], [405, 210], [403, 211],
-    [-115, -235], [-113, -236], [115, -235], [113, -236],
-    [-115, 205], [-113, 206], [115, 205], [113, 206],
+    [-405, -350], [-403, -351], [405, -350], [403, -351], [-404, -348], [404, -348],
+    [-405, 210], [-403, 211], [405, 210], [403, 211], [-404, 213], [404, 213],
+    [-115, -235], [-113, -236], [115, -235], [113, -236], [-114, -233], [114, -233],
+    [-115, 205], [-113, 206], [115, 205], [113, 206], [-114, 208], [114, 208],
+    [-265, 92], [-263, 92], [265, 92], [263, 92],
   ];
   const drumMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.5, metalness: 0.44 });
   const drumGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.5, 10);

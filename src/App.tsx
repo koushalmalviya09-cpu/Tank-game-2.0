@@ -115,6 +115,7 @@ export default function App() {
   const mpRef = useRef<IronjawMultiplayerClient | null>(null);
   const roomRef = useRef<RoomState | null>(null);
   const selfIdRef = useRef<string | null>(null);
+  const mapIdRef = useRef<MapId>('desert');
 
   const [phase, setPhase] = useState<GamePhase>('TITLE');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -217,6 +218,10 @@ export default function App() {
   }, [selfId]);
 
   useEffect(() => {
+    mapIdRef.current = mapId;
+  }, [mapId]);
+
+  useEffect(() => {
     const checkOrientation = () => {
       const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 900;
       setIsPortrait(portrait);
@@ -280,14 +285,22 @@ export default function App() {
         engineRef.current?.setPingMs(rtt);
       },
       onRoomState: (nextRoom) => {
-        setRoom(nextRoom);
-        roomRef.current = nextRoom;
+        const normalizedMap =
+          typeof nextRoom.mapId === 'string' ? nextRoom.mapId.trim().toLowerCase() : '';
+        const validMap: MapId | null =
+          normalizedMap === 'desert' || normalizedMap === 'alpine' || normalizedMap === 'valley'
+            ? normalizedMap
+            : null;
+        const safeRoom: RoomState = validMap ? { ...nextRoom, mapId: validMap } : nextRoom;
+        setRoom(safeRoom);
+        roomRef.current = safeRoom;
         setMpError(null);
-        if (nextRoom.mapId === 'desert' || nextRoom.mapId === 'alpine' || nextRoom.mapId === 'valley') {
-          setMapId(nextRoom.mapId);
-          engineRef.current?.setMap(nextRoom.mapId);
+        if (validMap) {
+          mapIdRef.current = validMap;
+          setMapId(validMap);
+          engineRef.current?.setMap(validMap);
         }
-        if (nextRoom.phase === 'lobby') {
+        if (safeRoom.phase === 'lobby') {
           clearCountdownTimer();
           setMpOpen(true);
           setBoardOpen(false);
@@ -304,10 +317,14 @@ export default function App() {
       onCountdown: ({ endsAt, mapId: nextMapId }) => {
         setMpOpen(false);
         setBoardOpen(false);
-        if (nextMapId === 'desert' || nextMapId === 'alpine' || nextMapId === 'valley') {
-          setMapId(nextMapId);
-          engineRef.current?.setMap(nextMapId);
-        }
+        const normalizedMap = typeof nextMapId === 'string' ? nextMapId.trim().toLowerCase() : '';
+        const resolvedMap: MapId =
+          normalizedMap === 'desert' || normalizedMap === 'alpine' || normalizedMap === 'valley'
+            ? normalizedMap
+            : roomRef.current?.mapId || mapIdRef.current;
+        mapIdRef.current = resolvedMap;
+        setMapId(resolvedMap);
+        engineRef.current?.setMap(resolvedMap);
         engineRef.current?.setPhase('COUNTDOWN');
         const tick = () => {
           const left = Math.ceil((endsAt - Date.now()) / 1000);
@@ -328,11 +345,13 @@ export default function App() {
         setBoardOpen(false);
         const curRoom = roomRef.current;
         const myId = selfIdRef.current || mp.getId() || 'self';
+        const normalizedMap = typeof nextMapId === 'string' ? nextMapId.trim().toLowerCase() : '';
         const resolvedMap: MapId =
-          nextMapId === 'alpine' || nextMapId === 'desert' || nextMapId === 'valley'
-            ? nextMapId
-            : curRoom?.mapId || mapId;
+          normalizedMap === 'alpine' || normalizedMap === 'desert' || normalizedMap === 'valley'
+            ? normalizedMap
+            : curRoom?.mapId || mapIdRef.current;
         if (curRoom && engineRef.current) {
+          mapIdRef.current = resolvedMap;
           setMapId(resolvedMap);
           engineRef.current.startOnlineMatch(
             curRoom.players,
@@ -465,6 +484,7 @@ export default function App() {
   };
 
   const handleMapChange = (next: MapId) => {
+    mapIdRef.current = next;
     setMapId(next);
     try {
       localStorage.setItem('ironjaw_map', next);
@@ -1237,7 +1257,7 @@ export default function App() {
         }}
         onCreateRoom={() => {
           setMpError(null);
-          mpRef.current?.createRoom(playerName.trim() || 'Ranger', loadoutId, selectedPaint.hullColor, mapId);
+          mpRef.current?.createRoom(playerName.trim() || 'Ranger', loadoutId, selectedPaint.hullColor, mapIdRef.current);
         }}
         onJoinRoom={(code) => {
           setMpError(null);
@@ -1246,6 +1266,12 @@ export default function App() {
         onUpdateSettings={(settings) => {
           if (settings.mapId) {
             handleMapChange(settings.mapId);
+            setRoom((prev) => {
+              if (!prev) return prev;
+              const updated = { ...prev, ...settings, mapId: settings.mapId! };
+              roomRef.current = updated;
+              return updated;
+            });
           }
           mpRef.current?.updateSettings(settings);
         }}
@@ -1256,7 +1282,7 @@ export default function App() {
         }}
         onStartMatch={() => {
           requestAndroidFullscreen();
-          mpRef.current?.startMatch();
+          mpRef.current?.startMatch(mapIdRef.current);
         }}
         onClose={() => {
           setMpOpen(false);

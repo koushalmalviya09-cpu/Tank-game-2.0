@@ -111,7 +111,8 @@ function cleanLoadout(raw: unknown): LoadoutId {
 }
 
 function cleanMapId(raw: unknown): MapId {
-  if (raw === 'alpine' || raw === 'valley') return raw;
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (s === 'alpine' || s === 'valley') return s;
   return 'desert';
 }
 
@@ -257,7 +258,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.json({ ok: true, rooms: rooms.size, maps: ['desert', 'alpine', 'valley'] });
   });
 
   app.get('/api/rooms/:code', (req, res) => {
@@ -277,12 +278,15 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 
   server.on('upgrade', (req, socket, head) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       if (url.pathname === '/ws') {
+        if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
+          socket.setNoDelay(true);
+        }
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
@@ -471,8 +475,8 @@ async function startServer() {
             const tk = Math.round(msg.targetKills);
             room.targetKills = Math.min(30, Math.max(5, tk));
           }
-          if (msg.mapId === 'desert' || msg.mapId === 'alpine' || msg.mapId === 'valley') {
-            room.mapId = msg.mapId;
+          if (typeof msg.mapId === 'string') {
+            room.mapId = cleanMapId(msg.mapId);
           }
           broadcast(room, { type: 'room:state', room: serializeRoom(room) });
           break;
@@ -488,6 +492,9 @@ async function startServer() {
           const room = rooms.get(meta.roomCode);
           if (!room || room.hostId !== meta.id || room.phase === 'countdown') return;
 
+          if (typeof msg.mapId === 'string') {
+            room.mapId = cleanMapId(msg.mapId);
+          }
           if (room.countdownTimer) clearTimeout(room.countdownTimer);
           if (room.roundTimer) clearTimeout(room.roundTimer);
 

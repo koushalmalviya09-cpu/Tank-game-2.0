@@ -626,6 +626,34 @@ export class IronjawEngine {
     this.applyLighting(this.lightingPreset);
     this.clearShells();
     this.rebuildCratesForMap();
+    if (this.phase === 'TITLE' || this.phase === 'LOBBY') {
+      const spawns = this.map.spawnPoints;
+      let idx = 0;
+      for (const t of this.tanks.values()) {
+        const slot = spawns[idx % spawns.length];
+        idx += 1;
+        t.x = slot.x;
+        t.z = slot.z;
+        t.targetX = slot.x;
+        t.targetZ = slot.z;
+        t.vx = 0;
+        t.vz = 0;
+        t.hullYaw = slot.yaw;
+        t.turretYaw = slot.yaw;
+        t.targetHullYaw = slot.yaw;
+        t.targetTurretYaw = slot.yaw;
+        t.rig.root.position.set(t.x, 0, t.z);
+        t.rig.hull.rotation.y = t.hullYaw;
+        t.rig.turret.rotation.y = t.turretYaw;
+        if (t.id === this.selfId) {
+          this.aimYaw = slot.yaw;
+          this.camYaw = slot.yaw;
+          this.camAnchorX = slot.x;
+          this.camAnchorZ = slot.z;
+          this.camReady = false;
+        }
+      }
+    }
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
@@ -671,6 +699,9 @@ export class IronjawEngine {
   setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
     this.camReady = false;
+    this.cursorInside = false;
+    this.lastMouseX = null;
+    this.lastMouseY = null;
     if (mode !== 'chase' && document.pointerLockElement === this.renderer.domElement) {
       try {
         document.exitPointerLock?.();
@@ -688,13 +719,16 @@ export class IronjawEngine {
 
   addTurretDelta(dxPx: number, dyPx: number): void {
     if (this.phase !== 'PLAYING') return;
+    // Clamp sudden multi-touch jump spikes so camera never randomly whips/spins
+    const dx = THREE.MathUtils.clamp(dxPx, -65, 65);
+    const dy = THREE.MathUtils.clamp(dyPx, -45, 45);
     if (this.cameraMode === 'chase') {
       // Crisp responsive swipe camera rotation for Android & touchscreens
-      this.aimYaw -= dxPx * 0.0074;
-      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch - dyPx * 0.0022, -0.1, 0.16);
+      this.aimYaw -= dx * 0.0072;
+      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch - dy * 0.002, -0.1, 0.16);
     } else {
       // Allow freely rotating Tactical / Top camera angle too!
-      this.orthoYaw -= dxPx * 0.0068;
+      this.orthoYaw -= dx * 0.0066;
     }
   }
 
@@ -1002,6 +1036,7 @@ export class IronjawEngine {
     if (p.id === this.selfId) return;
     const paint = getPaintFromHex(p.hullColor || getLoadout(p.loadoutId).hullColor);
     let t = this.tanks.get(p.id);
+    let shouldSnap = false;
     if (!t) {
       t = this.addTank({
         id: p.id,
@@ -1014,18 +1049,33 @@ export class IronjawEngine {
         z: p.z,
         yaw: p.hullYaw,
       });
-    } else if (t.paint.hullColor.toLowerCase() !== paint.hullColor.toLowerCase()) {
-      t.paint = paint;
-      t.rig.setPalette(paint.hullColor, paint.camoAccent, paint.turretColor);
+      shouldSnap = true;
+    } else {
+      if (t.paint.hullColor.toLowerCase() !== paint.hullColor.toLowerCase()) {
+        t.paint = paint;
+        t.rig.setPalette(paint.hullColor, paint.camoAccent, paint.turretColor);
+      }
+      // Snap cleanly on respawn or large sync correction instead of sliding/teleporting across cover
+      if ((!t.alive && p.alive) || Math.hypot(p.x - t.x, p.z - t.z) > 28) {
+        shouldSnap = true;
+      }
     }
     t.name = p.name;
     t.targetX = p.x;
     t.targetZ = p.z;
-    t.vx = p.vx;
-    t.vz = p.vz;
+    t.vx = p.alive ? p.vx : 0;
+    t.vz = p.alive ? p.vz : 0;
     t.targetHullYaw = p.hullYaw;
     t.targetTurretYaw = p.turretYaw;
     t.targetPitch = p.pitch;
+    if (shouldSnap) {
+      t.x = p.x;
+      t.z = p.z;
+      t.hullYaw = p.hullYaw;
+      t.turretYaw = p.turretYaw;
+      t.pitch = p.pitch;
+      t.rig.root.position.set(t.x, 0, t.z);
+    }
     t.hp = p.hp;
     t.maxHp = p.maxHp;
     t.alive = p.alive;
@@ -1244,6 +1294,25 @@ export class IronjawEngine {
       this.muzzleLightTimer = 0.06;
       this.audio.playCannon(overcharge);
       if (this.inOnlineRoom) {
+        this.mp.sendState(
+          {
+            x: t.x,
+            z: t.z,
+            vx: t.vx,
+            vz: t.vz,
+            hullYaw: t.hullYaw,
+            turretYaw: t.turretYaw,
+            pitch: t.pitch,
+            hp: t.hp,
+            maxHp: t.maxHp,
+            alive: t.alive,
+            kills: t.kills,
+            deaths: t.deaths,
+            damageDealt: t.damageDealt,
+            score: t.score,
+          },
+          true,
+        );
         this.mp.sendFire({
           x: _muzzlePos.x,
           y: _muzzlePos.y,
@@ -1363,6 +1432,27 @@ export class IronjawEngine {
       this.camAnchorX = best.x;
       this.camAnchorZ = best.z;
       this.camReady = false;
+      if (this.inOnlineRoom) {
+        this.mp.sendState(
+          {
+            x: t.x,
+            z: t.z,
+            vx: 0,
+            vz: 0,
+            hullYaw: t.hullYaw,
+            turretYaw: t.turretYaw,
+            pitch: 0,
+            hp: t.hp,
+            maxHp: t.maxHp,
+            alive: true,
+            kills: t.kills,
+            deaths: t.deaths,
+            damageDealt: t.damageDealt,
+            score: t.score,
+          },
+          true,
+        );
+      }
     }
   }
 
@@ -1494,15 +1584,18 @@ export class IronjawEngine {
       }
 
       if (t.isRemote) {
-        // Light velocity dead-reckoning interpolation for smoother online movement
+        // Low-latency bounded dead-reckoning (prevents overshoot teleporting through walls)
         const half = this.map.halfExtent;
-        const predX = THREE.MathUtils.clamp(t.targetX + t.vx * 0.055, -half + 2.5, half - 2.5);
-        const predZ = THREE.MathUtils.clamp(t.targetZ + t.vz * 0.055, -half + 2.5, half - 2.5);
-        t.x = THREE.MathUtils.damp(t.x, predX, 15, dt);
-        t.z = THREE.MathUtils.damp(t.z, predZ, 15, dt);
-        t.hullYaw = lerpAngle(t.hullYaw, t.targetHullYaw, 1 - Math.exp(-13 * dt));
-        t.turretYaw = lerpAngle(t.turretYaw, t.targetTurretYaw, 1 - Math.exp(-15 * dt));
-        t.pitch = THREE.MathUtils.damp(t.pitch, t.targetPitch, 14, dt);
+        const leadSec = Math.min(0.045, (this.pingMs ?? 60) * 0.00045);
+        const leadX = THREE.MathUtils.clamp(t.vx * leadSec, -2.2, 2.2);
+        const leadZ = THREE.MathUtils.clamp(t.vz * leadSec, -2.2, 2.2);
+        const predX = THREE.MathUtils.clamp(t.targetX + leadX, -half + 2.5, half - 2.5);
+        const predZ = THREE.MathUtils.clamp(t.targetZ + leadZ, -half + 2.5, half - 2.5);
+        t.x = THREE.MathUtils.damp(t.x, predX, 22, dt);
+        t.z = THREE.MathUtils.damp(t.z, predZ, 22, dt);
+        t.hullYaw = lerpAngle(t.hullYaw, t.targetHullYaw, 1 - Math.exp(-18 * dt));
+        t.turretYaw = lerpAngle(t.turretYaw, t.targetTurretYaw, 1 - Math.exp(-20 * dt));
+        t.pitch = THREE.MathUtils.damp(t.pitch, t.targetPitch, 18, dt);
       } else if (this.phase === 'COUNTDOWN') {
         // Hold spawn positions cleanly during the 3-2-1 countdown
         t.vx = 0;
@@ -1536,10 +1629,15 @@ export class IronjawEngine {
         if (this.cameraMode === 'chase') {
           this.aimScreenX = 0.5;
           this.aimScreenY = 0.5;
-          // Gentle edge-turn on desktop when pointer lock isn't active (works great inside iframes!)
-          if (this.cursorInside && document.pointerLockElement !== this.renderer.domElement && Math.abs(this.cursorNdcX) > 0.68) {
-            const edgeFactor = (Math.abs(this.cursorNdcX) - 0.68) / 0.32;
-            this.aimYaw -= Math.sign(this.cursorNdcX) * edgeFactor * 2.25 * dt;
+          // Desktop-only gentle edge-turn (disabled on touch so synthetic touch mousemoves NEVER spin camera!)
+          if (
+            !this.isMobileTouch &&
+            this.cursorInside &&
+            document.pointerLockElement !== this.renderer.domElement &&
+            Math.abs(this.cursorNdcX) > 0.78
+          ) {
+            const edgeFactor = (Math.abs(this.cursorNdcX) - 0.78) / 0.22;
+            this.aimYaw -= Math.sign(this.cursorNdcX) * edgeFactor * 1.85 * dt;
           }
         } else if (this.aimStickActive) {
           // Android twin-stick directional aim synced to current camera yaw
@@ -2172,6 +2270,11 @@ export class IronjawEngine {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
+    // On touch devices TankTouchControls owns aiming — ignore synthetic mousemove events
+    if (this.isMobileTouch) return;
+    const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities;
+    if (caps?.firesTouchEvents) return;
+
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       this.cursorNdcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2181,18 +2284,21 @@ export class IronjawEngine {
     if (this.phase !== 'PLAYING') return;
     if (this.cameraMode !== 'chase') {
       if (this.rightMouseDown && this.lastMouseX !== null) {
-        this.orthoYaw -= (e.clientX - this.lastMouseX) * 0.0055;
+        const dx = THREE.MathUtils.clamp(e.clientX - this.lastMouseX, -60, 60);
+        this.orthoYaw -= dx * 0.0055;
       }
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
       return;
     }
     if (document.pointerLockElement === this.renderer.domElement) {
-      this.aimYaw -= e.movementX * 0.0036;
-      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch - e.movementY * 0.0014, -0.1, 0.16);
+      const mx = THREE.MathUtils.clamp(e.movementX, -60, 60);
+      const my = THREE.MathUtils.clamp(e.movementY, -40, 40);
+      this.aimYaw -= mx * 0.0036;
+      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch - my * 0.0014, -0.1, 0.16);
     } else if (this.lastMouseX !== null && this.lastMouseY !== null) {
-      const dx = e.clientX - this.lastMouseX;
-      const dy = e.clientY - this.lastMouseY;
+      const dx = THREE.MathUtils.clamp(e.clientX - this.lastMouseX, -60, 60);
+      const dy = THREE.MathUtils.clamp(e.clientY - this.lastMouseY, -40, 40);
       const boost = this.rightMouseDown ? 1.55 : 1.15;
       this.aimYaw -= dx * 0.0046 * boost;
       this.aimPitch = THREE.MathUtils.clamp(this.aimPitch - dy * 0.0014 * boost, -0.1, 0.16);

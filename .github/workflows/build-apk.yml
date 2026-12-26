@@ -36,6 +36,50 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Set custom Tank Rush! Android launcher icons
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq imagemagick
+          RES_DIR="android/app/src/main/res"
+          SRC_ICON="public/pwa-512x512.png"
+          SRC_FG="public/pwa-maskable-512x512.png"
+
+          generate_pair() {
+            local density="$1"
+            local sz="$2"
+            local fg_sz="$3"
+            local out="$RES_DIR/mipmap-$density"
+            mkdir -p "$out"
+            convert "$SRC_ICON" -resize "${sz}x${sz}" "$out/ic_launcher.png"
+            convert "$SRC_ICON" -resize "${sz}x${sz}" \
+              \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "circle $((sz/2)),$((sz/2)) $((sz/2)),0" \) \
+              -alpha off -compose CopyOpacity -composite "$out/ic_launcher_round.png"
+            convert "$SRC_FG" -resize "${fg_sz}x${fg_sz}" "$out/ic_launcher_foreground.png"
+          }
+
+          generate_pair mdpi 48 108
+          generate_pair hdpi 72 162
+          generate_pair xhdpi 96 216
+          generate_pair xxhdpi 144 324
+          generate_pair xxxhdpi 192 432
+
+          mkdir -p "$RES_DIR/values"
+          cat > "$RES_DIR/values/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#14181a</color>
+          </resources>
+          XML
+
+          if [ -f "$RES_DIR/drawable/ic_launcher_background.xml" ]; then
+            cat > "$RES_DIR/drawable/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#14181a" />
+          </shape>
+          XML
+          fi
+
       - name: Force fullscreen landscape orientation in AndroidManifest.xml
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"

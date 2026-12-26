@@ -389,7 +389,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     </div>
                   ) : (
                     <span className="text-xs font-bold text-[#fde68a]">
-                      {MAP_OPTIONS.find((m) => m.id === (room.mapId || 'desert'))?.name || 'Desert Outpost'}
+                      {MAP_OPTIONS.find((m) => m.id === (room.mapId || mapId || 'desert'))?.name || 'Desert Outpost'}
                     </span>
                   )}
                 </div>

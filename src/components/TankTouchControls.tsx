@@ -202,8 +202,8 @@ export const TankTouchControls: React.FC<TankTouchControlsProps> = ({
       }
       return;
     }
-    const dx = e.clientX - aimLast.current.x;
-    const dy = e.clientY - aimLast.current.y;
+    const dx = Math.max(-60, Math.min(60, e.clientX - aimLast.current.x));
+    const dy = Math.max(-40, Math.min(40, e.clientY - aimLast.current.y));
     aimLast.current = { x: e.clientX, y: e.clientY };
     onAimDelta(dx, dy);
   };
@@ -226,8 +226,8 @@ export const TankTouchControls: React.FC<TankTouchControlsProps> = ({
 
   const handleFireMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (firePointerId.current !== e.pointerId) return;
-    const dx = e.clientX - fireLast.current.x;
-    const dy = e.clientY - fireLast.current.y;
+    const dx = Math.max(-60, Math.min(60, e.clientX - fireLast.current.x));
+    const dy = Math.max(-40, Math.min(40, e.clientY - fireLast.current.y));
     fireLast.current = { x: e.clientX, y: e.clientY };
     onAimDelta(dx, dy);
   };

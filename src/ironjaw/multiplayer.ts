@@ -162,7 +162,7 @@ export class IronjawMultiplayerClient {
       }
     };
     sendPing();
-    this.pingTimer = setInterval(sendPing, 3000);
+    this.pingTimer = setInterval(sendPing, 2000);
   }
 
   private stopPingLoop(): void {
@@ -352,8 +352,8 @@ export class IronjawMultiplayerClient {
     }
   }
 
-  startMatch(): void {
-    this.sendNow({ type: 'room:start' });
+  startMatch(mapId?: MapId): void {
+    this.sendNow(mapId ? { type: 'room:start', mapId } : { type: 'room:start' });
   }
 
   returnToLobby(): void {
@@ -363,7 +363,7 @@ export class IronjawMultiplayerClient {
   sendState(state: Omit<RoomPlayer, 'id' | 'name' | 'loadoutId' | 'hullColor'>, force = false): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.roomCode) return;
     const now = performance.now();
-    if (!force && now - this.lastSendMs < 48) return;
+    if (!force && now - this.lastSendMs < 28) return;
     this.lastSendMs = now;
     this.ws.send(JSON.stringify({ type: 'tank:state', ...state }));
   }
